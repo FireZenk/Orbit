@@ -6,6 +6,10 @@ Lanzador homebrew rápido que sustituye la navegación por el XMB para jugar:
 carrusel horizontal animado, fondos dinámicos generados a partir de la carátula
 de cada juego (PIC1/ICON0 desenfocado y en movimiento, Ken Burns sobre el arte,
 partículas teñidas con el color dominante) y arranque directo vía CFW.
+Suena: efectos de navegación sintetizados y el fragmento de banda sonora de
+cada juego (`SND0.AT3`, como el XMB) cuando te paras sobre él.
+
+![Ficha](docs/info.png)
 
 ## Qué lee
 
@@ -23,13 +27,17 @@ partículas teñidas con el color dominante) y arranque directo vía CFW.
 | Botón | Acción |
 |---|---|
 | ←/→ (o stick) | Mover (mantener = scroll acelerado) |
-| ↑/↓ | Saltar a la letra anterior/siguiente (en *Recientes*: ±5) |
-| L / R | Categoría: Todos · PSP · PS1 · Homebrew · Favoritos |
+| ↑/↓ | Saltar a la letra anterior/siguiente (en *Recientes* y *Continuar*: ±5) |
+| L / R | Pestaña: Continuar · Todos · PSP · PS1 · Homebrew · Favoritos |
+| ○ | Ficha del juego: PIC0, región, tamaño, última partida guardada |
 | ✕ / START | Jugar |
 | △ | Marcar/desmarcar favorito |
 | □ | Orden A-Z / Recientes |
 | SELECT | Fondo: Dinámico · Ambiente · Minimal |
 | HOME / PS | Salir al XMB (también con el plugin) |
+
+*Continuar* muestra los 8 últimos juegos lanzados desde Orbit.
+Sonidos y música se pueden desactivar en `orbit.cfg` (`sounds=0`, `music=0`).
 
 ## Instalar en la PSP Go
 
@@ -52,13 +60,23 @@ por minuto, fecha y batería, sobre los colores del juego enfocado. Mientras
 está cerrado baja la CPU a 222 MHz y dibuja a 30 fps. Al abrir vuelve al
 carrusel.
 
-![Reloj](docs/clock.png)
+| Trazos | Analógico |
+|---|---|
+| ![Trazos](docs/clock.png) | ![Analógico](docs/clock-analog.png) |
+| **Flip** | **Minimal** |
+| ![Flip](docs/clock-flip.png) | ![Minimal](docs/clock-minimal.png) |
+
+Con la tapa cerrada: **L / R** cambia de estilo. Enchufada, muestra una barra
+de energía y el aviso de carga completa. Tras 2 minutos sin tocar L/R la
+pantalla se funde a negro y apaga la retroiluminación (L/R o abrir la
+despiertan).
 
 El estado del slider solo lo ve el kernel: `kmod/orbitctl.prx` (va incrustado
 en el EBOOT) se extrae junto a Orbit y se carga con kubridge del CFW. Sin CFW
 o en otros modelos no hace nada.
 
-Para probarlo en un emulador: `make DEMO_SLIDE=1` y SELECT simula cerrar/abrir.
+Para probarlo en un emulador: `make DEMO_SLIDE=1`; SELECT simula cerrar/abrir y
+la pantalla se apaga a los 12 s.
 
 ## Sustituir el XMB (volver a Orbit al salir de un juego)
 

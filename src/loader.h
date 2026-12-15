@@ -26,6 +26,20 @@ int  loader_take_art(ArtResult *out);
 /* Free icons far from the focus (call from main thread). */
 void loader_evict_icons(const int *order, int count, int focus_pos, int keep_radius);
 
+/* Info sheet data: PIC0 and the latest save. */
+typedef struct {
+    int      game;
+    Texture *pic0;        /* may be NULL */
+    Texture *save_icon;   /* may be NULL */
+    int      has_save;
+    char     save_title[128];
+    char     save_detail[256];
+    u64      save_tick;
+} DetailResult;
+
+void loader_request_detail(int game);
+int  loader_take_detail(DetailResult *out);
+
 void loader_stop(void);
 
 #endif

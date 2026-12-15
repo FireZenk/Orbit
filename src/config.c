@@ -19,6 +19,9 @@ static void path_in_dir(char *out, size_t cap, const char *file)
 void config_load(void)
 {
     memset(&g_cfg, 0, sizeof(g_cfg));
+    g_cfg.category = 1;
+    g_cfg.sounds = 1;
+    g_cfg.music = 1;
     char p[300];
     path_in_dir(p, sizeof(p), "orbit.cfg");
     char *txt = file_read_all(p, NULL);
@@ -31,7 +34,11 @@ void config_load(void)
         const char *k = l, *v = eq + 1;
         if (!strcmp(k, "background")) g_cfg.bg_mode = atoi(v) % 3;
         else if (!strcmp(k, "sort")) g_cfg.sort_mode = atoi(v) % 2;
-        else if (!strcmp(k, "category")) g_cfg.category = atoi(v);
+        else if (!strcmp(k, "category")) g_cfg.category = atoi(v) + 1;   /* before the Continuar tab */
+        else if (!strcmp(k, "tab")) g_cfg.category = atoi(v);
+        else if (!strcmp(k, "clock")) g_cfg.clock_style = atoi(v) & 3;
+        else if (!strcmp(k, "sounds")) g_cfg.sounds = atoi(v) != 0;
+        else if (!strcmp(k, "music")) g_cfg.music = atoi(v) != 0;
         else if (!strcmp(k, "last")) str_copy(g_cfg.last_path, v, sizeof(g_cfg.last_path));
     }
     xfree(txt);
@@ -41,8 +48,10 @@ void config_save(void)
 {
     char p[300], buf[512];
     path_in_dir(p, sizeof(p), "orbit.cfg");
-    int n = snprintf(buf, sizeof(buf), "background=%d\nsort=%d\ncategory=%d\nlast=%s\n",
-                     g_cfg.bg_mode, g_cfg.sort_mode, g_cfg.category, g_cfg.last_path);
+    int n = snprintf(buf, sizeof(buf),
+                     "background=%d\nsort=%d\ntab=%d\nclock=%d\nsounds=%d\nmusic=%d\nlast=%s\n",
+                     g_cfg.bg_mode, g_cfg.sort_mode, g_cfg.category, g_cfg.clock_style, g_cfg.sounds,
+                     g_cfg.music, g_cfg.last_path);
     file_write_all(p, buf, n);
 }
 

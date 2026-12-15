@@ -6,7 +6,10 @@
 typedef struct {
     int  bg_mode;        /* 0 dynamic art, 1 ambient, 2 minimal */
     int  sort_mode;      /* 0 A-Z, 1 recent */
-    int  category;       /* tab index */
+    int  category;       /* tab index (0 = Continuar) */
+    int  clock_style;    /* closed-slider clock: 0 strokes, 1 analog, 2 flip, 3 minimal */
+    int  sounds;         /* navigation sounds on/off */
+    int  music;          /* SND0 preview on/off */
     char last_path[256]; /* focused game on exit/launch */
 } Config;
 

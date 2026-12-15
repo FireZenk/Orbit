@@ -167,6 +167,21 @@ void gfx_blend_additive(int on)
     else    sceGuBlendFunc(GU_ADD, GU_SRC_ALPHA, GU_ONE_MINUS_SRC_ALPHA, 0, 0);
 }
 
+void gfx_clip(float x, float y, float w, float h)
+{
+    int x0 = (int)x, y0 = (int)y, x1 = (int)(x + w), y1 = (int)(y + h);
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > SCR_W) x1 = SCR_W;
+    if (y1 > SCR_H) y1 = SCR_H;
+    sceGuScissor(x0, y0, x1, y1);   /* takes the end corner, not a size */
+}
+
+void gfx_clip_reset(void)
+{
+    sceGuScissor(0, 0, SCR_W, SCR_H);
+}
+
 /* ---------------------------------------------------------------- primitives */
 
 void draw_rect_vgrad(float x, float y, float w, float h, u32 top, u32 bottom)

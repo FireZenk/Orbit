@@ -16,6 +16,7 @@
 #include "loader.h"
 #include "ui.h"
 #include "slide.h"
+#include "audio.h"
 #include "util.h"
 
 PSP_MODULE_INFO("Orbit", PSP_MODULE_USER, 1, 0);
@@ -69,9 +70,11 @@ int main(int argc, char *argv[])
     char cache[300];
     snprintf(cache, sizeof(cache), "%s/cache.txt", dir);
     slide_init(dir);
+    audio_init();
     loader_start(cache, self);
 
     ui_run(&g_exit_requested);
+    audio_shutdown();
 
     /* Leaving with HOME means "take me to the XMB": tell orbitboot.prx (the
      * VSH plugin that otherwise reopens Orbit) to let the XMB through once. */

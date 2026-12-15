@@ -2,6 +2,7 @@
 #include "games.h"
 #include "image.h"
 #include "util.h"
+#include "audio.h"
 
 #include <pspkernel.h>
 #include <string.h>
@@ -25,6 +26,13 @@ static int g_art_done = -1;
 
 static volatile int g_box_full;
 static ArtResult g_box;
+
+static volatile int g_detail_req = -1;
+static int g_detail_done = -1;
+static volatile int g_dbox_full;
+static DetailResult g_dbox;
+
+static int g_snd_done = -1;
 
 /* ---------------------------------------------------------------- jobs */
 
@@ -84,6 +92,53 @@ static void load_art(int idx)
     g_box_full = 1;
 }
 
+static Texture *png_to_icon(void *png, int size, float radius)
+{
+    if (!png) return NULL;
+    int w, h;
+    u8 *rgba = png_decode_rgba(png, size, &w, &h);
+    xfree(png);
+    if (!rgba) return NULL;
+    Texture *t = image_make_icon(rgba, w, h, radius);
+    xfree(rgba);
+    return t;
+}
+
+static void load_detail(int idx)
+{
+    Game *g = &g_games.items[idx];
+    DetailResult r;
+    memset(&r, 0, sizeof(r));
+    r.game = idx;
+    int size = 0;
+    r.pic0 = png_to_icon(games_load_asset(g, ASSET_PIC0, &size), size, 0);
+
+    SaveInfo si;
+    if (games_find_save(g, &si)) {
+        r.has_save = 1;
+        str_copy(r.save_title, si.title, sizeof(r.save_title));
+        str_copy(r.save_detail, si.detail, sizeof(r.save_detail));
+        r.save_tick = si.tick;
+        r.save_icon = png_to_icon(si.icon_png, si.icon_size, 6);
+    }
+
+    while (g_dbox_full && !g_quit) sceKernelDelayThread(4000);
+    if (g_quit || g_detail_req != idx) {
+        tex_free(r.pic0);
+        tex_free(r.save_icon);
+        return;
+    }
+    g_dbox = r;
+    g_dbox_full = 1;
+}
+
+static void load_snd(int idx)
+{
+    int size = 0;
+    void *at3 = games_load_asset(&g_games.items[idx], ASSET_SND0, &size);
+    if (at3) audio_music_submit(idx, at3, size);
+}
+
 static int pick_icon(int from, int to)
 {
     int n = g_want_n;
@@ -114,6 +169,20 @@ static int loader_thread(SceSize args, void *argp)
         if (art >= 0 && art != g_art_done && art < g_games.count) {
             g_art_done = art;
             load_art(art);
+            continue;
+        }
+
+        int det = g_detail_req;
+        if (det >= 0 && det != g_detail_done && det < g_games.count) {
+            g_detail_done = det;
+            load_detail(det);
+            continue;
+        }
+
+        int snd = audio_music_wanted();
+        if (snd != g_snd_done) {
+            g_snd_done = snd;
+            if (snd >= 0 && snd < g_games.count) load_snd(snd);
             continue;
         }
 
@@ -165,6 +234,20 @@ int loader_take_art(ArtResult *out)
     if (!g_box_full) return 0;
     *out = g_box;
     g_box_full = 0;
+    return 1;
+}
+
+void loader_request_detail(int game)
+{
+    g_detail_req = game;
+    if (game < 0) g_detail_done = -1;
+}
+
+int loader_take_detail(DetailResult *out)
+{
+    if (!g_dbox_full) return 0;
+    *out = g_dbox;
+    g_dbox_full = 0;
     return 1;
 }
 

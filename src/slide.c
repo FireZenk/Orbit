@@ -16,6 +16,7 @@ extern int size_orbitctl_prx;
 
 /* syscall export of orbitctl.prx (see kmod/) */
 unsigned int orbitCtlButtons(void);
+int orbitCtlBacklight(int on);
 
 static int g_ok;
 
@@ -44,4 +45,11 @@ int slide_closed(void)
 {
     if (!g_ok) return 0;
     return (orbitCtlButtons() & CTRL_SLIDE_OPEN) == 0;
+}
+
+int slide_backlight(int on)
+{
+    if (!g_ok) return 0;
+    orbitCtlBacklight(on);
+    return 1;
 }

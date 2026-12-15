@@ -8,4 +8,7 @@ void slide_init(const char *dir);
 /* 1 while a PSP Go has its slider closed. */
 int slide_closed(void);
 
+/* Backlight off (0) / back on (1). Returns 0 when not available. */
+int slide_backlight(int on);
+
 #endif

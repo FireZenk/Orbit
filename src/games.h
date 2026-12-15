@@ -13,7 +13,7 @@ typedef enum {
 
 typedef enum { STORE_MS0 = 0, STORE_EF0 = 1 } GameStore;
 
-typedef enum { ASSET_ICON0 = 0, ASSET_PIC1 = 1 } GameAsset;
+typedef enum { ASSET_ICON0 = 0, ASSET_PIC1 = 1, ASSET_PIC0 = 2, ASSET_SND0 = 3 } GameAsset;
 
 /* Loader <-> main thread handshake for the icon texture. */
 enum { ICON_NONE = 0, ICON_LOADING, ICON_READY, ICON_MISSING };
@@ -51,7 +51,20 @@ void  games_scan(const char *cache_path, const char *self_path, volatile int *pr
 /* Fetch ICON0/PIC1 bytes for a game (xfree the result). */
 void *games_load_asset(const Game *g, GameAsset which, int *size);
 
+/* Latest save of a game (PSP/SAVEDATA/<disc id>*), for the info sheet. */
+typedef struct {
+    char title[128];     /* SAVEDATA_TITLE, e.g. "Chapter 4" */
+    char detail[256];    /* SAVEDATA_DETAIL, may hold several lines */
+    u64  tick;           /* local RTC tick of the last write, 0 = none */
+    void *icon_png;      /* ICON0.PNG of the save (xfree), may be NULL */
+    int  icon_size;
+} SaveInfo;
+
+/* Returns 1 if a save was found. */
+int games_find_save(const Game *g, SaveInfo *out);
+
 const char *game_type_label(const Game *g);
+const char *game_region_label(const Game *g);
 const char *game_store_label(const Game *g);
 
 #endif

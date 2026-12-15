@@ -3,13 +3,14 @@
 #include "util.h"
 
 #include <pspkernel.h>
+#include <psprtc.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 GameList g_games;
 
-#define MAX_ASSET (640 * 1024)
+#define MAX_ASSET (1024 * 1024)
 
 /* The FAT driver fills SceIoFatDirentPrivate when passed through
  * SceIoDirent.d_private: it gives the 8.3 short name, which the ISO drivers
@@ -378,8 +379,9 @@ void *games_load_asset(const Game *g, GameAsset which, int *size)
     if (g->type == GAME_ISO) {
         IsoImage *img = iso_open(g->path);
         if (!img) return NULL;
-        void *d = iso_load(img, which == ASSET_ICON0 ? "PSP_GAME/ICON0.PNG" : "PSP_GAME/PIC1.PNG",
-                           MAX_ASSET, size);
+        static const char *const names[] = { "PSP_GAME/ICON0.PNG", "PSP_GAME/PIC1.PNG",
+                                             "PSP_GAME/PIC0.PNG", "PSP_GAME/SND0.AT3" };
+        void *d = iso_load(img, names[which], MAX_ASSET, size);
         iso_close(img);
         return d;
     }
@@ -389,7 +391,8 @@ void *games_load_asset(const Game *g, GameAsset which, int *size)
     u32 off[8];
     void *buf = NULL;
     if (pbp_offsets(fd, off) == 0) {
-        int a = which == ASSET_ICON0 ? 1 : 4; /* ICON0 / PIC1 slots in the PBP header */
+        static const int slot[] = { 1, 4, 3, 5 }; /* ICON0, PIC1, PIC0, SND0 in the PBP header */
+        int a = slot[which];
         u32 start = off[a], end = off[a + 1];
         if (end > start && end - start <= MAX_ASSET) {
             int sz = end - start;
@@ -403,6 +406,92 @@ void *games_load_asset(const Game *g, GameAsset which, int *size)
     }
     sceIoClose(fd);
     return buf;
+}
+
+/* ---------------------------------------------------------------- saves */
+
+static void sfo_save_fields(const u8 *sfo, int size, SaveInfo *out)
+{
+    if (size < 20 || memcmp(sfo, "\0PSF", 4) != 0) return;
+    u32 key_tab, data_tab, n;
+    memcpy(&key_tab, sfo + 8, 4);
+    memcpy(&data_tab, sfo + 12, 4);
+    memcpy(&n, sfo + 16, 4);
+    if (20 + n * 16 > (u32)size) return;
+    for (u32 i = 0; i < n; i++) {
+        const u8 *e = sfo + 20 + i * 16;
+        u16 key_off = e[0] | (e[1] << 8);
+        u32 len, off;
+        memcpy(&len, e + 4, 4);
+        memcpy(&off, e + 12, 4);
+        if (key_tab + key_off >= (u32)size || data_tab + off + len > (u32)size) continue;
+        const char *key = (const char *)sfo + key_tab + key_off;
+        const char *val = (const char *)sfo + data_tab + off;
+        char *dst = NULL;
+        int cap = 0;
+        if (strcmp(key, "SAVEDATA_TITLE") == 0) { dst = out->title; cap = sizeof(out->title); }
+        else if (strcmp(key, "SAVEDATA_DETAIL") == 0) { dst = out->detail; cap = sizeof(out->detail); }
+        if (!dst) continue;
+        int l = len < (u32)cap - 1 ? (int)len : cap - 1;
+        memcpy(dst, val, l);
+        dst[l] = 0;
+    }
+}
+
+int games_find_save(const Game *g, SaveInfo *out)
+{
+    memset(out, 0, sizeof(*out));
+    int idlen = strlen(g->disc_id);
+    if (idlen < 4) return 0;
+
+    static const char *const roots[] = { "ef0:/PSP/SAVEDATA", "ms0:/PSP/SAVEDATA" };
+    char best[160] = "";
+    u64 best_tick = 0;
+    SceIoDirent *ent = xcalloc(1, sizeof(SceIoDirent));
+    if (!ent) return 0;
+    for (int r = 0; r < 2; r++) {
+        SceUID d = sceIoDopen(roots[r]);
+        if (d < 0) continue;
+        while (memset(ent, 0, sizeof(*ent)), sceIoDread(d, ent) > 0) {
+            if (!FIO_S_ISDIR(ent->d_stat.st_mode) || strncasecmp(ent->d_name, g->disc_id, idlen) != 0) continue;
+            char sfo[160];
+            snprintf(sfo, sizeof(sfo), "%s/%s/PARAM.SFO", roots[r], ent->d_name);
+            SceIoStat st;
+            if (sceIoGetstat(sfo, &st) < 0) continue;
+            u64 tick = 0;
+            sceRtcGetTick(&st.sce_st_mtime, &tick);
+            if (tick > best_tick) {
+                best_tick = tick;
+                snprintf(best, sizeof(best), "%s/%s", roots[r], ent->d_name);
+            }
+        }
+        sceIoDclose(d);
+    }
+    xfree(ent);
+    if (!best_tick) return 0;
+
+    char path[180];
+    int size = 0;
+    snprintf(path, sizeof(path), "%s/PARAM.SFO", best);
+    u8 *sfo = file_read_all(path, &size);
+    if (sfo) { sfo_save_fields(sfo, size, out); xfree(sfo); }
+    snprintf(path, sizeof(path), "%s/ICON0.PNG", best);
+    out->icon_png = file_read_all(path, &out->icon_size);
+    out->tick = best_tick;
+    return 1;
+}
+
+const char *game_region_label(const Game *g)
+{
+    if (strlen(g->disc_id) < 4) return "";
+    switch (g->disc_id[2]) {
+    case 'E': return "Europa";
+    case 'U': return "EE. UU.";
+    case 'J': case 'P': return "Japón";
+    case 'A': case 'H': return "Asia";
+    case 'K': return "Corea";
+    default:  return "";
+    }
 }
 
 const char *game_type_label(const Game *g)

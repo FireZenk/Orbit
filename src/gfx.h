@@ -50,6 +50,9 @@ void draw_tex_ex(Texture *t, float x, float y, float w, float h,
                  u32 ctl, u32 ctr, u32 cbl, u32 cbr);
 
 void gfx_blend_additive(int on);
+/* Restrict drawing to a rectangle; gfx_clip_reset() restores the full screen. */
+void gfx_clip(float x, float y, float w, float h);
+void gfx_clip_reset(void);
 
 /* ---- text (intraFont, firmware PGF fonts) ---- */
 enum { FONT_REGULAR = 0, FONT_BOLD = 1 };
