@@ -3,3 +3,4 @@
 *.prx
 PARAM.SFO
 !plugin/orbitboot.prx
+!kmod/orbitctl.prx

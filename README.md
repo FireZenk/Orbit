@@ -44,6 +44,22 @@ arranca casi al instante. Guarda `orbit.cfg` (ajustes, último juego) y
 Requiere CFW **ARK-4** o **PRO/PRO-C** (mismas NIDs de `SystemCtrlForUser`).
 Sin CFW muestra un aviso en vez de arrancar.
 
+## Reloj con la tapa cerrada (PSP Go)
+
+Al cerrar el slider, Orbit pasa a un reloj a juego: dígitos trazados a mano
+que se reescriben al cambiar el minuto, una "luna" que da una vuelta de órbita
+por minuto, fecha y batería, sobre los colores del juego enfocado. Mientras
+está cerrado baja la CPU a 222 MHz y dibuja a 30 fps. Al abrir vuelve al
+carrusel.
+
+![Reloj](docs/clock.png)
+
+El estado del slider solo lo ve el kernel: `kmod/orbitctl.prx` (va incrustado
+en el EBOOT) se extrae junto a Orbit y se carga con kubridge del CFW. Sin CFW
+o en otros modelos no hace nada.
+
+Para probarlo en un emulador: `make DEMO_SLIDE=1` y SELECT simula cerrar/abrir.
+
 ## Sustituir el XMB (volver a Orbit al salir de un juego)
 
 `plugin/orbitboot.prx` es un plugin VSH: cada vez que arranca el XMB (activar
@@ -103,6 +119,8 @@ src/games.c    escaneo ms0/ef0, PARAM.SFO, PBP, caché
 src/iso.c      lector ISO9660 + CSO v1 (deflate)
 src/launch.c   arranque vía sctrlKernelLoadExecVSHWithApitype
 src/sctrl.S    imports SystemCtrlForUser
+src/clockface.c dígitos del reloj (trazos + animación)
+src/slide.c    estado del slider vía kmod/orbitctl.prx
 ```
 
 ## Pendiente / ideas

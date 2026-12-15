@@ -15,6 +15,7 @@
 #include "gfx.h"
 #include "loader.h"
 #include "ui.h"
+#include "slide.h"
 #include "util.h"
 
 PSP_MODULE_INFO("Orbit", PSP_MODULE_USER, 1, 0);
@@ -67,6 +68,7 @@ int main(int argc, char *argv[])
 
     char cache[300];
     snprintf(cache, sizeof(cache), "%s/cache.txt", dir);
+    slide_init(dir);
     loader_start(cache, self);
 
     ui_run(&g_exit_requested);

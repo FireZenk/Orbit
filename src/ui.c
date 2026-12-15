@@ -4,9 +4,12 @@
 #include "gfx.h"
 #include "launch.h"
 #include "loader.h"
+#include "clockface.h"
+#include "slide.h"
 #include "util.h"
 
 #include <pspctrl.h>
+#include <pspdisplay.h>
 #include <pspkernel.h>
 #include <psppower.h>
 #include <psprtc.h>
@@ -78,7 +81,18 @@ static struct {
     Repeat rep_l, rep_r, rep_u, rep_d;
     u32 prev_buttons;
     float evict_t;
+
+    int   closed;          /* PSP Go slider closed */
+    float sleep;           /* 0 = launcher, 1 = closed-slider clock */
+    int   low_clock;       /* CPU slowed down while closed */
+#ifdef ORBIT_DEMO_SLIDE
+    int   demo_closed;
+#endif
 } S;
+
+static const char *k_days[7] = { "Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado" };
+static const char *k_months[12] = { "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
+                                    "agosto", "septiembre", "octubre", "noviembre", "diciembre" };
 
 static const int *ord(void) { return S.order; }
 static Game *focused(void) { return S.count ? &g_games.items[S.order[S.sel]] : NULL; }
@@ -238,6 +252,17 @@ static void bg_layer_draw(const BgLayer *L, float a, int with_art)
     }
 }
 
+static void draw_particles(float k)
+{
+    gfx_blend_additive(1);
+    for (int i = 0; i < (int)(sizeof(S.parts) / sizeof(S.parts[0])); i++) {
+        Particle *p = &S.parts[i];
+        float tw = 0.5f + 0.5f * sinf(S.time * p->tw + p->phase);
+        draw_soft_dot(p->x, p->y, p->r, accent((0.10f + 0.20f * tw) * k));
+    }
+    gfx_blend_additive(0);
+}
+
 static void draw_background(void)
 {
     int mode = g_cfg.bg_mode;
@@ -259,15 +284,7 @@ static void draw_background(void)
     draw_rect_hgrad(SCR_W - 70, 0, 70, SCR_H, RGBA(0, 0, 0, 0), RGBA(0, 0, 0, 110));
 
     /* floating light particles tinted with the game's colour */
-    if (mode != 2) {
-        gfx_blend_additive(1);
-        for (int i = 0; i < (int)(sizeof(S.parts) / sizeof(S.parts[0])); i++) {
-            Particle *p = &S.parts[i];
-            float tw = 0.5f + 0.5f * sinf(S.time * p->tw + p->phase);
-            draw_soft_dot(p->x, p->y, p->r, accent(0.10f + 0.20f * tw));
-        }
-        gfx_blend_additive(0);
-    }
+    if (mode != 2) draw_particles(1.f);
 }
 
 static void update_particles(float dt)
@@ -444,6 +461,16 @@ static void draw_info(void)
     text_draw_shadow(FONT_REGULAR, x, cy + 4.5f, 0.58f, RGBA(230, 230, 240, (int)(210 * a)), SHADOW, TEXT_LEFT, info);
 }
 
+static void draw_battery_icon(float bx, float by, float a, int pct)
+{
+    draw_round_rect(bx, by, 21, 11, 3, RGBA(255, 255, 255, (int)(200 * a)));
+    draw_round_rect(bx + 1.5f, by + 1.5f, 18, 8, 2, RGBA(0, 0, 0, (int)(200 * a)));
+    draw_rect(bx + 21, by + 3.5f, 2, 4, RGBA(255, 255, 255, (int)(200 * a)));
+    u32 fill = scePowerIsBatteryCharging() ? RGBA(120, 230, 140, 255)
+             : pct <= 15 ? RGBA(255, 90, 80, 255) : RGBA(255, 255, 255, 255);
+    draw_round_rect(bx + 3, by + 3, 15.f * clampf(pct / 100.f, 0.08f, 1.f), 5, 1.5f, col_alpha(fill, a));
+}
+
 static void draw_top_bar(void)
 {
     float a = ease_out_cubic(S.intro);
@@ -471,15 +498,7 @@ static void draw_top_bar(void)
     text_draw_shadow(FONT_BOLD, SCR_W - 18, 20, 0.6f, RGBA(255, 255, 255, (int)(240 * a)), SHADOW, TEXT_RIGHT, clock);
     float cw = text_width(FONT_BOLD, 0.6f, clock);
     int pct = scePowerGetBatteryLifePercent();
-    if (pct >= 0) {
-        float bx = SCR_W - 18 - cw - 30, by = 11;
-        draw_round_rect(bx, by, 21, 11, 3, RGBA(255, 255, 255, (int)(200 * a)));
-        draw_round_rect(bx + 1.5f, by + 1.5f, 18, 8, 2, RGBA(0, 0, 0, (int)(200 * a)));
-        draw_rect(bx + 21, by + 3.5f, 2, 4, RGBA(255, 255, 255, (int)(200 * a)));
-        u32 fill = scePowerIsBatteryCharging() ? RGBA(120, 230, 140, 255)
-                 : pct <= 15 ? RGBA(255, 90, 80, 255) : RGBA(255, 255, 255, 255);
-        draw_round_rect(bx + 3, by + 3, 15.f * clampf(pct / 100.f, 0.08f, 1.f), 5, 1.5f, col_alpha(fill, a));
-    }
+    if (pct >= 0) draw_battery_icon(SCR_W - 18 - cw - 30, 11, a, pct);
 }
 
 static void draw_bottom_bar(void)
@@ -545,6 +564,119 @@ static void draw_splash(void)
     gfx_end();
 }
 
+/* ------------------------------------------------- closed-slider clock */
+
+#define ORB_TILT -0.10f
+
+/* Point on the tilted orbit ring; returns depth (-1 back .. 1 front). */
+static float orbit_point(float th, float cx, float cy, float rx, float ry, float *x, float *y)
+{
+    float ex = cosf(th) * rx, ey = sinf(th) * ry;
+    float c = cosf(ORB_TILT), s = sinf(ORB_TILT);
+    *x = cx + ex * c - ey * s;
+    *y = cy + ex * s + ey * c;
+    return sinf(th);
+}
+
+/* One half of the ring (back or front) plus the "moon" when it is there. */
+static void draw_orbit(float cx, float cy, float rx, float ry, float moon_th, int front)
+{
+    const int N = 48;
+    float a0 = front ? 0.f : 3.1415927f;
+    float px = 0, py = 0;
+    for (int i = 0; i <= N; i++) {
+        float x, y;
+        orbit_point(a0 + 3.1415927f * i / N, cx, cy, rx, ry, &x, &y);
+        if (i) draw_line(px, py, x, y, 1.1f, accent(front ? 0.42f : 0.18f));
+        px = x; py = y;
+    }
+
+    float z = sinf(moon_th);
+    if ((z >= 0) != front) return;
+    gfx_blend_additive(1);
+    for (int k = 14; k >= 1; k--) {   /* comet tail */
+        float x, y;
+        float tz = orbit_point(moon_th - k * 0.032f, cx, cy, rx, ry, &x, &y);
+        float f = 1.f - k / 15.f;
+        draw_soft_dot(x, y, (3.f + 1.2f * tz) * (0.8f + f), accent(0.30f * f));
+    }
+    float x, y;
+    orbit_point(moon_th, cx, cy, rx, ry, &x, &y);
+    draw_soft_dot(x, y, 14.f + 4.f * z, accent(0.55f));
+    gfx_blend_additive(0);
+    draw_circle(x, y, 3.2f + 1.2f * z, RGBA(255, 255, 255, (int)(255 * (0.7f + 0.3f * z))));
+}
+
+static void draw_sleep_screen(void)
+{
+    ScePspDateTime now;
+    memset(&now, 0, sizeof(now));
+    int ok = sceRtcGetCurrentClockLocalTime(&now) >= 0;
+    float sec = now.second + now.microsecond / 1e6f;
+
+    /* backdrop: the focused game's colours, very dark */
+    if (S.cur.amb && g_cfg.bg_mode != 2) bg_layer_draw(&S.cur, 1.f, 0);
+    else draw_rect_vgrad(0, 0, SCR_W, SCR_H, col_scale(accent(1), 0.25f) | 0xFF000000, RGBA(6, 6, 10, 255));
+    draw_rect(0, 0, SCR_W, SCR_H, RGBA(0, 0, 0, 170));
+    draw_rect_vgrad(0, 0, SCR_W, 80, RGBA(0, 0, 0, 120), RGBA(0, 0, 0, 0));
+    draw_rect_vgrad(0, 180, SCR_W, 92, RGBA(0, 0, 0, 0), RGBA(0, 0, 0, 170));
+    gfx_blend_additive(1);
+    draw_soft_dot(SCR_W / 2, 104, 240, accent(0.14f));
+    gfx_blend_additive(0);
+    draw_particles(0.6f);
+
+    const float cx = SCR_W / 2, cy = 104, h = 96;
+    float rx = clockface_width(h) / 2 + 40, ry = 30;
+    float moon = -1.5707963f + 6.2831853f * sec / 60.f;   /* one lap per minute */
+    float colon = 0.5f + 0.5f * cosf(6.2831853f * sec);
+
+    draw_orbit(cx, cy + 6, rx, ry, moon, 0);
+    if (ok) clockface_draw(cx, cy, h, RGBA(255, 255, 255, 255), accent(0.10f), colon);
+    draw_orbit(cx, cy + 6, rx, ry, moon, 1);
+
+    char buf[64];
+    if (ok) {
+        int wd = sceRtcGetDayOfWeek(now.year, now.month, now.day);
+        snprintf(buf, sizeof(buf), "%s, %d de %s", k_days[(wd % 7 + 7) % 7], now.day,
+                 k_months[(now.month + 11) % 12]);
+        text_draw_shadow(FONT_REGULAR, cx, 190, 0.74f, RGBA(255, 255, 255, 215), SHADOW, TEXT_CENTER, buf);
+    }
+
+    int pct = scePowerGetBatteryLifePercent();
+    if (pct >= 0) {
+        if (scePowerIsBatteryCharging()) snprintf(buf, sizeof(buf), "%d %%  ·  Cargando", pct);
+        else snprintf(buf, sizeof(buf), "%d %%", pct);
+        float tw = text_width(FONT_REGULAR, 0.55f, buf);
+        float x0 = cx - (tw + 29) / 2;
+        draw_battery_icon(x0, 226, 0.8f, pct);
+        text_draw_shadow(FONT_REGULAR, x0 + 29, 235.5f, 0.55f, RGBA(255, 255, 255, 170), SHADOW, TEXT_LEFT, buf);
+    }
+}
+
+static void update_sleep(float dt)
+{
+    float before = S.sleep;
+    S.sleep = clampf(S.sleep + (S.closed ? dt : -dt) / 0.5f, 0, 1);
+    if (before < 0.5f && S.sleep >= 0.5f) clockface_reset();
+
+    if (S.sleep >= 0.5f) {
+        ScePspDateTime now;
+        if (sceRtcGetCurrentClockLocalTime(&now) >= 0) {
+            char d[4] = { '0' + now.hour / 10, '0' + now.hour % 10, '0' + now.minute / 10, '0' + now.minute % 10 };
+            clockface_update(dt, d);
+        }
+    }
+
+    /* save battery while nobody can see the launcher */
+    if (S.sleep >= 1.f && !S.low_clock) {
+        scePowerSetClockFrequency(222, 222, 111);
+        S.low_clock = 1;
+    } else if (!S.closed && S.low_clock) {
+        scePowerSetClockFrequency(333, 333, 166);
+        S.low_clock = 0;
+    }
+}
+
 /* ------------------------------------------------------------------ input */
 
 static int repeat(Repeat *r, int down, float dt)
@@ -601,7 +733,14 @@ static void handle_input(float dt)
     u32 b = pad.Buttons;
     u32 pressed = b & ~S.prev_buttons;
     S.prev_buttons = b;
-    if (S.launching) return;
+#ifdef ORBIT_DEMO_SLIDE
+    /* emulator test build: SELECT simulates closing/opening the slider */
+    if (pressed & PSP_CTRL_SELECT) {
+        S.demo_closed ^= 1;
+        return;
+    }
+#endif
+    if (S.launching || S.closed || S.sleep > 0) return;
 
     int ax = (int)pad.Lx - 128;
     int left = (b & PSP_CTRL_LEFT) || ax < -70;
@@ -734,6 +873,7 @@ static void update(float dt)
         }
     }
     update_background(dt);
+    update_sleep(dt);
 
     if (S.launching) {
         S.launch_t += dt;
@@ -786,18 +926,30 @@ void ui_run(volatile int *exit_requested)
         float dt = clampf((t - last) / 1e6f, 0.f, 0.1f);
         last = t;
 
+        S.closed = slide_closed();
+#ifdef ORBIT_DEMO_SLIDE
+        S.closed |= S.demo_closed;
+#endif
         handle_input(dt);
         update(dt);
 
         gfx_begin(RGBA(8, 8, 14, 255));
-        draw_background();
-        draw_carousel();
-        draw_info();
-        draw_top_bar();
-        draw_bottom_bar();
-        draw_overlays();
+        if (S.sleep < 0.5f) {
+            draw_background();
+            draw_carousel();
+            draw_info();
+            draw_top_bar();
+            draw_bottom_bar();
+            draw_overlays();
+            if (S.sleep > 0) draw_rect(0, 0, SCR_W, SCR_H, RGBA(0, 0, 0, (int)(255 * S.sleep * 2)));
+        } else {
+            draw_sleep_screen();
+            if (S.sleep < 1) draw_rect(0, 0, SCR_W, SCR_H, RGBA(0, 0, 0, (int)(255 * (1 - S.sleep) * 2)));
+        }
         gfx_end();
+        if (S.sleep >= 1.f) sceDisplayWaitVblankStart();   /* 30 fps is plenty for a clock */
     }
+    if (S.low_clock) scePowerSetClockFrequency(333, 333, 166);
 
     Game *g = focused();
     if (g) str_copy(g_cfg.last_path, g->path, sizeof(g_cfg.last_path));
