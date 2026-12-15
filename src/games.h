@@ -9,7 +9,13 @@ typedef enum {
     GAME_PSN,          /* PSP EBOOT from PSN (EG)        */
     GAME_PS1,          /* PS1 classic, POPS (ME)         */
     GAME_HOMEBREW,     /* homebrew / apps (MG and other) */
+    GAME_GB,           /* Game Boy ROM (.gb), RetroArch   */
+    GAME_GBC,          /* Game Boy Color ROM (.gbc)       */
+    GAME_GBA,          /* Game Boy Advance ROM (.gba)     */
 } GameType;
+
+/* ROMs run in an emulator instead of being booted by the CFW. */
+static inline int game_is_rom(int type) { return type >= GAME_GB && type <= GAME_GBA; }
 
 typedef enum { STORE_MS0 = 0, STORE_EF0 = 1 } GameStore;
 
@@ -45,7 +51,7 @@ typedef struct {
 
 extern GameList g_games;
 
-/* Scan ms0:/ef0: for ISO/CSO and EBOOTs. cache_path speeds up repeat scans.
+/* Scan ms0:/ef0: for ISO/CSO, EBOOTs and ROMs (under /ROMS). cache_path speeds up repeat scans.
  * self_path is the launcher's own EBOOT (excluded from the list). */
 void  games_scan(const char *cache_path, const char *self_path, volatile int *progress);
 /* Same, filling another list (used to check the cached list in the background). */
@@ -72,5 +78,7 @@ int games_find_save(const Game *g, SaveInfo *out);
 const char *game_type_label(const Game *g);
 const char *game_region_label(const Game *g);
 const char *game_store_label(const Game *g);
+/* Colour that stands for the game's console (ROM placeholders and tint). */
+u32 game_system_color(const Game *g);
 
 #endif

@@ -11,6 +11,8 @@ typedef struct {
     int  sounds;         /* navigation sounds on/off */
     int  music;          /* SND0 preview on/off */
     char last_path[256]; /* focused game on exit/launch */
+    char core_gb[160];   /* optional RetroArch core paths; empty = look in */
+    char core_gba[160];  /* PSP/GAME/<any>/CORES                         */
 } Config;
 
 extern Config g_cfg;

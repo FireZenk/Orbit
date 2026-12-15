@@ -19,6 +19,8 @@ cada juego (`SND0.AT3`, como el XMB) cuando te paras sobre él.
 | EBOOT PSN (`EG`) | `*/PSP/GAME/*/EBOOT.PBP` | NP9660/UMD |
 | PS1 / POPS (`ME`) | `*/PSP/GAME/*/EBOOT.PBP` | POPS |
 | Homebrew (`MG`) | `*/PSP/GAME/*/EBOOT.PBP` | MS2 / EF2 |
+| Game Boy / Color (`.gb`, `.gbc`) | `*/ROMS/**` (hasta 2 niveles) | RetroArch · Gambatte |
+| Game Boy Advance (`.gba`) | `*/ROMS/**` (hasta 2 niveles) | RetroArch · gpSP |
 
 `ef0:` es la memoria interna de la PSP Go; `ms0:` la tarjeta M2.
 
@@ -28,7 +30,7 @@ cada juego (`SND0.AT3`, como el XMB) cuando te paras sobre él.
 |---|---|
 | ←/→ (o stick) | Mover (mantener = scroll acelerado) |
 | ↑/↓ | Saltar a la letra anterior/siguiente (en *Recientes* y *Continuar*: ±5) |
-| L / R | Pestaña: Continuar · Todos · PSP · PS1 · Homebrew · Favoritos |
+| L / R | Pestaña: Continuar · Todos · PSP · PS1 · GB · GBA · Homebrew · Favoritos (las de consolas sin juegos se ocultan) |
 | ○ | Ficha del juego: PIC0, región, tamaño, última partida guardada |
 | ✕ / START | Jugar |
 | △ | Marcar/desmarcar favorito |
@@ -51,6 +53,32 @@ arranca casi al instante. Guarda `orbit.cfg` (ajustes, último juego) y
 
 Requiere CFW **ARK-4** o **PRO/PRO-C** (mismas NIDs de `SystemCtrlForUser`).
 Sin CFW muestra un aviso en vez de arrancar.
+
+## Emuladores: Game Boy y Game Boy Advance
+
+Orbit lista las ROMs de `ms0:/ROMS` y `ef0:/ROMS` (cualquier estructura, p. ej.
+`ROMS/GBA`, `ROMS/GB/Eris Games`) y las abre con **RetroArch para PSP**: lanza
+directamente el núcleo (`<RetroArch>/CORES/<núcleo>_libretro.PBP`) pasándole la
+ROM, sin pasar por el menú de RetroArch. Al salir del emulador vuelves a Orbit
+(con el plugin `orbitboot.prx`).
+
+1. Instala RetroArch PSP en `PSP/GAME/RetroArch/` con los núcleos `gpsp`
+   (GBA) y `gambatte` (GB/GBC) en `CORES/`. Orbit busca en cualquier
+   `PSP/GAME/*/CORES`; también acepta `gearboy`/`sameboy`/`tgbdual` y
+   `mgba`/`vba_next`. Se puede forzar uno en `orbit.cfg`:
+   `core_gba=ms0:/PSP/GAME/RetroArch/CORES/gpsp_libretro.PBP`.
+2. Copia las ROMs **descomprimidas** a `ROMS/`.
+3. Carátulas (opcional), con el mismo nombre que la ROM:
+   `boxart/<nombre>.png` (o `Named_Boxarts/`, o junto a la ROM) para el
+   carrusel, y `snap/<nombre>.png` (o `Named_Snaps/`) para la ficha. Valen los
+   packs de miniaturas de libretro tal cual; imágenes grandes se reducen solas
+   (máx. 2048 px, 2 MB). Sin carátula se dibuja una tarjeta con el color de la
+   consola.
+
+El título sale del nombre del archivo sin etiquetas (`(Europe)`, `[!]`,
+numeración); la región, de esas etiquetas o del código GBA. Un `.gb` con
+cabecera de color cuenta como GBC. La ficha muestra la última partida de
+RetroArch (`PSP/RETROARCH/SAVEFILES/*.srm` o `SAVESTATES/*.state`).
 
 ## Reloj con la tapa cerrada (PSP Go)
 

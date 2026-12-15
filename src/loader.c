@@ -126,11 +126,14 @@ static void load_icon(Game *g)
     int size = 0;
     void *png = games_load_asset(g, ASSET_ICON0, &size);
     Texture *tex = NULL;
-    u32 accent = RGBA(90, 140, 255, 255);
+    u32 accent = game_system_color(g);
     if (png) {
         int w, h;
         u8 *rgba = png_decode_rgba(png, size, &w, &h);
         xfree(png);
+        /* box art can be large: an icon never needs more than this, and up to
+         * 40 of them stay in memory */
+        rgba = image_fit(rgba, &w, &h, 224, 128);
         if (rgba) {
             tex = image_make_icon(rgba, w, h, h * 0.09f);
             accent = image_accent(rgba, w, h);
@@ -147,7 +150,7 @@ static void load_icon(Game *g)
 static void load_art(int idx)
 {
     Game *g = &g_games.items[idx];
-    ArtResult r = { idx, NULL, NULL, RGBA(90, 140, 255, 255) };
+    ArtResult r = { idx, NULL, NULL, game_system_color(g) };
 
     int size = 0;
     void *png = games_load_asset(g, ASSET_PIC1, &size);
@@ -198,7 +201,7 @@ static void load_detail(int idx)
     memset(&r, 0, sizeof(r));
     r.game = idx;
     int size = 0;
-    r.pic0 = png_to_icon(games_load_asset(g, ASSET_PIC0, &size), size, 0);
+    r.pic0 = png_to_icon(games_load_asset(g, ASSET_PIC0, &size), size, game_is_rom(g->type) ? 6 : 0);
 
     SaveInfo si;
     if (games_find_save(g, &si)) {

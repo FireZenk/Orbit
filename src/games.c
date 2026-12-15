@@ -356,6 +356,133 @@ static void scan_eboot_dir(const char *dir, int store, volatile int *progress)
     sceIoDclose(d);
 }
 
+/* -------------------------------------------------------------------- ROMs */
+
+/* ROMs live under <dev>:/ROMS in any layout (ROMS/GBA, ROMS/GB/Eris Games, ...):
+ * the extension says the console. Folders holding artwork are skipped. */
+
+static int rom_type_for(const char *name)
+{
+    if (str_ends_with_ci(name, ".gba")) return GAME_GBA;
+    if (str_ends_with_ci(name, ".gbc")) return GAME_GBC;
+    if (str_ends_with_ci(name, ".gb")) return GAME_GB;
+    return -1;
+}
+
+static int is_art_dir(const char *name)
+{
+    static const char *const names[] = { "boxart", "snap", "snaps", "media", "Named_Boxarts", "Named_Snaps",
+                                         "Named_Titles" };
+    for (unsigned i = 0; i < sizeof(names) / sizeof(names[0]); i++)
+        if (strcasecmp(name, names[i]) == 0) return 1;
+    return 0;
+}
+
+/* "0123 - Pokemon - Edicion Roja (Spain) [!].gb" -> "Pokemon - Edicion Roja" */
+static void rom_title(char *out, int cap, const char *name)
+{
+    char tmp[256];
+    str_copy(tmp, name, sizeof(tmp));
+    char *dot = strrchr(tmp, '.');
+    if (dot && dot != tmp) *dot = 0;
+
+    const char *p = tmp;
+    const char *q = p;
+    while (*q >= '0' && *q <= '9') q++;
+    if (q - p >= 3 && strncmp(q, " - ", 3) == 0) p = q + 3;   /* release-number prefix */
+
+    int n = 0, depth = 0;
+    for (; *p && n < cap - 1; p++) {
+        char c = *p;
+        if (c == '(' || c == '[') { depth++; continue; }
+        if (c == ')' || c == ']') { if (depth) depth--; continue; }
+        if (depth) continue;
+        if (c == '_') c = ' ';
+        if (c == ' ' && (n == 0 || out[n - 1] == ' ')) continue;
+        out[n++] = c;
+    }
+    while (n && (out[n - 1] == ' ' || out[n - 1] == '-')) n--;
+    out[n] = 0;
+    if (!n) str_copy(out, tmp, cap);
+}
+
+/* Header facts: GBA game code, and whether a .gb is really a colour game. */
+static void rom_header(const char *path, Game *g)
+{
+    SceUID fd = sceIoOpen(path, PSP_O_RDONLY, 0);
+    if (fd < 0) return;
+    u8 h[0x150];
+    int n = sceIoRead(fd, h, sizeof(h));
+    sceIoClose(fd);
+    if (g->type == GAME_GBA) {
+        if (n < 0xC0 || h[0xB2] != 0x96) return;   /* fixed byte of every GBA header */
+        char code[5];
+        for (int i = 0; i < 4; i++) {
+            char c = (char)h[0xAC + i];
+            if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) return;
+            code[i] = c;
+        }
+        code[4] = 0;
+        snprintf(g->disc_id, sizeof(g->disc_id), "AGB-%s", code);
+    } else if (n >= 0x150 && g->type == GAME_GB && (h[0x143] == 0x80 || h[0x143] == 0xC0)) {
+        g->type = GAME_GBC;
+    }
+}
+
+static void add_rom(const char *dir, const char *name, int type, const SceIoStat *st, int store,
+                    volatile int *progress)
+{
+    char full[256];
+    snprintf(full, sizeof(full), "%s/%s", dir, name);
+    if (is_alias_dup(full, (u32)st->st_size)) return;
+
+    Game *g = list_push();
+    if (!g) return;
+    str_copy(g->path, full, sizeof(g->path));
+    str_copy(g->launch_path, full, sizeof(g->launch_path));
+    g->type = type;
+    g->store = store;
+    g->file_size = (u32)st->st_size;
+    g->file_mtime = pack_time(&st->sce_st_mtime);
+
+    const CacheEntry *c = cache_find(g->path, g->file_size, g->file_mtime);
+    if (c) {
+        str_copy(g->title, c->title, sizeof(g->title));
+        str_copy(g->disc_id, c->disc_id, sizeof(g->disc_id));
+        g->type = c->type;
+    } else {
+        rom_title(g->title, sizeof(g->title), name);
+        rom_header(g->path, g);
+    }
+    sanitize(g->title);
+    if (progress) (*progress)++;
+}
+
+static void scan_rom_dir(const char *dir, int store, int depth, volatile int *progress)
+{
+    SceUID d = sceIoDopen(dir);
+    if (d < 0) return;
+    SceIoDirent *ent = xcalloc(1, sizeof(SceIoDirent));
+    if (!ent) { sceIoDclose(d); return; }
+
+    while (memset(ent, 0, sizeof(*ent)), sceIoDread(d, ent) > 0) {
+        const char *name = ent->d_name;
+        if (name[0] == '.') continue;
+        if (FIO_S_ISDIR(ent->d_stat.st_mode)) {
+            if (depth < 2 && !is_art_dir(name)) {
+                char sub[256];
+                snprintf(sub, sizeof(sub), "%s/%s", dir, name);
+                scan_rom_dir(sub, store, depth + 1, progress);
+            }
+            continue;
+        }
+        int type = rom_type_for(name);
+        if (type >= 0) add_rom(dir, name, type, &ent->d_stat, store, progress);
+    }
+    xfree(ent);
+    sceIoDclose(d);
+}
+
 void games_scan_into(GameList *out, const char *cache_path, const char *self_path, volatile int *progress)
 {
     L = out;
@@ -374,6 +501,8 @@ void games_scan_into(GameList *out, const char *cache_path, const char *self_pat
         scan_iso_dir(p, roots[i].store, 0, progress);
         snprintf(p, sizeof(p), "%s/PSP/GAME", roots[i].root);
         scan_eboot_dir(p, roots[i].store, progress);
+        snprintf(p, sizeof(p), "%s/ROMS", roots[i].root);
+        scan_rom_dir(p, roots[i].store, 0, progress);
     }
 
     if (cache_path) cache_save(cache_path);
@@ -431,8 +560,60 @@ int games_same(const GameList *a, const GameList *b)
 
 /* ------------------------------------------------------------------- assets */
 
+/* ROM folder and file name without extension: "ms0:/ROMS/GBA", "Zelda (Europe)". */
+static void rom_split(const Game *g, char *dir, int dcap, char *base, int bcap)
+{
+    str_copy(dir, g->path, dcap);
+    char *slash = strrchr(dir, '/');
+    str_copy(base, slash ? slash + 1 : g->path, bcap);
+    if (slash) *slash = 0;
+    char *dot = strrchr(base, '.');
+    if (dot && dot != base) *dot = 0;
+}
+
+static void *read_capped(const char *path, int max, int *size)
+{
+    SceIoStat st;
+    if (sceIoGetstat(path, &st) < 0 || FIO_S_ISDIR(st.st_mode) || st.st_size <= 0 || st.st_size > max)
+        return NULL;
+    return file_read_all(path, size);
+}
+
+/* Box art and screenshots next to the ROM, named like it (the libretro
+ * thumbnail packs use the same names, with '&' turned into '_'):
+ *   boxart/<name>.png  Named_Boxarts/<name>.png  <name>.png   -> icon
+ *   snap/<name>.png    Named_Snaps/<name>.png                 -> info sheet */
+static void *rom_load_asset(const Game *g, GameAsset which, int *size)
+{
+    static const char *const box_dirs[] = { "boxart", "Named_Boxarts", "" };
+    static const char *const snap_dirs[] = { "snap", "Named_Snaps", "Named_Titles" };
+    const char *const *dirs;
+    int ndirs;
+    if (which == ASSET_ICON0) { dirs = box_dirs; ndirs = 3; }
+    else if (which == ASSET_PIC0) { dirs = snap_dirs; ndirs = 3; }
+    else return NULL;
+
+    char dir[256], base[160], alt[160];
+    rom_split(g, dir, sizeof(dir), base, sizeof(base));
+    str_copy(alt, base, sizeof(alt));
+    for (char *c = alt; *c; c++) if (*c == '&') *c = '_';
+    int has_alt = strcmp(alt, base) != 0;
+
+    for (int i = 0; i < ndirs; i++) {
+        for (int v = 0; v < 1 + has_alt; v++) {
+            char p[512];
+            if (dirs[i][0]) snprintf(p, sizeof(p), "%s/%s/%s.png", dir, dirs[i], v ? alt : base);
+            else snprintf(p, sizeof(p), "%s/%s.png", dir, v ? alt : base);
+            void *d = read_capped(p, 2 * MAX_ASSET, size);
+            if (d) return d;
+        }
+    }
+    return NULL;
+}
+
 void *games_load_asset(const Game *g, GameAsset which, int *size)
 {
+    if (game_is_rom(g->type)) return rom_load_asset(g, which, size);
     if (g->type == GAME_ISO) {
         IsoImage *img = iso_open(g->path);
         if (!img) return NULL;
@@ -495,9 +676,60 @@ static void sfo_save_fields(const u8 *sfo, int size, SaveInfo *out)
     }
 }
 
+/* RetroArch keeps cartridge saves in <dev>:/PSP/RETROARCH/SAVEFILES and states
+ * in SAVESTATES (the device it was started from), or next to the ROM, maybe
+ * in a per-core sub-folder. The newest file found is the latest save. */
+static int rom_find_save(const Game *g, SaveInfo *out)
+{
+    char dir[256], base[160];
+    rom_split(g, dir, sizeof(dir), base, sizeof(base));
+
+    static const char *const roots[] = { "ef0:/PSP/RETROARCH", "ms0:/PSP/RETROARCH" };
+    static const char *const subs[] = { "", "/gpSP", "/Gambatte", "/Gearboy", "/TGB Dual", "/SameBoy", "/mGBA" };
+    char best[512] = "";
+    u64 best_tick = 0;
+    int best_state = 0;
+
+    for (int r = 0; r < 3; r++) {
+        for (int kind = 0; kind < 2; kind++) {           /* 0 .srm, 1 .state */
+            for (unsigned s = 0; s < sizeof(subs) / sizeof(subs[0]); s++) {
+                char p[512];
+                if (r == 2) {
+                    if (s) break;
+                    snprintf(p, sizeof(p), "%s/%s.%s", dir, base, kind ? "state" : "srm");
+                } else {
+                    snprintf(p, sizeof(p), "%s/%s%s/%s.%s", roots[r], kind ? "SAVESTATES" : "SAVEFILES", subs[s],
+                             base, kind ? "state" : "srm");
+                }
+                SceIoStat st;
+                if (sceIoGetstat(p, &st) < 0 || FIO_S_ISDIR(st.st_mode)) continue;
+                u64 tick = 0;
+                sceRtcGetTick(&st.sce_st_mtime, &tick);
+                if (tick > best_tick) {
+                    best_tick = tick;
+                    best_state = kind;
+                    str_copy(best, p, sizeof(best));
+                }
+            }
+        }
+    }
+    if (!best_tick) return 0;
+    str_copy(out->title, best_state ? "Estado guardado" : "Partida del cartucho", sizeof(out->title));
+    str_copy(out->detail, best_state ? "RetroArch  \xC2\xB7  ranura 0" : "RetroArch  \xC2\xB7  memoria .srm",
+             sizeof(out->detail));
+    if (best_state) {   /* state thumbnail, when RetroArch saves one */
+        char p[520];
+        snprintf(p, sizeof(p), "%s.png", best);
+        out->icon_png = read_capped(p, MAX_ASSET, &out->icon_size);
+    }
+    out->tick = best_tick;
+    return 1;
+}
+
 int games_find_save(const Game *g, SaveInfo *out)
 {
     memset(out, 0, sizeof(*out));
+    if (game_is_rom(g->type)) return rom_find_save(g, out);
     int idlen = strlen(g->disc_id);
     if (idlen < 4) return 0;
 
@@ -538,8 +770,36 @@ int games_find_save(const Game *g, SaveInfo *out)
     return 1;
 }
 
+/* No-Intro / GoodTools tags in the file name: "(Spain)", "(Europe)", "(U)"... */
+static const char *rom_region(const Game *g)
+{
+    static const struct { const char *tag; const char *label; } tags[] = {
+        { "(Spain", "España" }, { "(S)", "España" }, { "(Europe", "Europa" }, { "(E)", "Europa" },
+        { "(USA", "EE. UU." }, { "(U)", "EE. UU." }, { "(Japan", "Japón" }, { "(J)", "Japón" },
+        { "(World", "Mundial" }, { "(W)", "Mundial" }, { "(France", "Francia" }, { "(F)", "Francia" },
+        { "(Germany", "Alemania" }, { "(G)", "Alemania" }, { "(Italy", "Italia" }, { "(I)", "Italia" },
+    };
+    const char *name = strrchr(g->path, '/');
+    name = name ? name + 1 : g->path;
+    for (unsigned i = 0; i < sizeof(tags) / sizeof(tags[0]); i++)
+        if (strstr(name, tags[i].tag)) return tags[i].label;
+    if (g->type == GAME_GBA && strlen(g->disc_id) == 8) {   /* AGB-XXXR: last letter is the region */
+        switch (g->disc_id[7]) {
+        case 'S': return "España";
+        case 'P': return "Europa";
+        case 'E': return "EE. UU.";
+        case 'J': return "Japón";
+        case 'F': return "Francia";
+        case 'D': return "Alemania";
+        case 'I': return "Italia";
+        }
+    }
+    return "";
+}
+
 const char *game_region_label(const Game *g)
 {
+    if (game_is_rom(g->type)) return rom_region(g);
     if (strlen(g->disc_id) < 4) return "";
     switch (g->disc_id[2]) {
     case 'E': return "Europa";
@@ -557,7 +817,20 @@ const char *game_type_label(const Game *g)
     case GAME_ISO: return "PSP";
     case GAME_PSN: return "PSN";
     case GAME_PS1: return "PS1";
+    case GAME_GB:  return "GB";
+    case GAME_GBC: return "GBC";
+    case GAME_GBA: return "GBA";
     default:       return "Homebrew";
+    }
+}
+
+u32 game_system_color(const Game *g)
+{
+    switch (g->type) {
+    case GAME_GB:  return RGBA(139, 172, 15, 255);    /* DMG screen green */
+    case GAME_GBC: return RGBA(230, 70, 150, 255);    /* berry */
+    case GAME_GBA: return RGBA(104, 84, 220, 255);    /* indigo */
+    default:       return RGBA(90, 140, 255, 255);
     }
 }
 

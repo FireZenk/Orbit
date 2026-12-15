@@ -33,8 +33,8 @@
 #define WHITE RGBA(255, 255, 255, 255)
 #define SHADOW RGBA(0, 0, 0, 150)
 
-enum { CAT_RECENT, CAT_ALL, CAT_PSP, CAT_PS1, CAT_HOMEBREW, CAT_FAVORITES, CAT_COUNT };
-static const char *k_cat_names[CAT_COUNT] = { "Continuar", "Todos", "PSP", "PS1", "Homebrew", "Favoritos" };
+enum { CAT_RECENT, CAT_ALL, CAT_PSP, CAT_PS1, CAT_GB, CAT_GBA, CAT_HOMEBREW, CAT_FAVORITES, CAT_COUNT };
+static const char *k_cat_names[CAT_COUNT] = { "Continuar", "Todos", "PSP", "PS1", "GB", "GBA", "Homebrew", "Favoritos" };
 static const char *k_clock_names[4] = { "Trazos", "Analógico", "Flip", "Minimal" };
 #define RECENT_MAX 8
 #ifdef ORBIT_DEMO_SLIDE
@@ -76,6 +76,7 @@ static struct {
     char  title_fit[256];
 
     float tab_x, tab_w;
+    int   cat_n[CAT_COUNT]; /* games per console tab; empty ones are hidden */
     float letter_t;        /* letter-jump overlay timer */
     char  letter[4];
 
@@ -182,6 +183,8 @@ static int in_category(const Game *g, int cat)
     switch (cat) {
     case CAT_PSP:       return g->type == GAME_ISO || g->type == GAME_PSN;
     case CAT_PS1:       return g->type == GAME_PS1;
+    case CAT_GB:        return g->type == GAME_GB || g->type == GAME_GBC;
+    case CAT_GBA:       return g->type == GAME_GBA;
     case CAT_HOMEBREW:  return g->type == GAME_HOMEBREW;
     case CAT_FAVORITES: return g->favorite;
     case CAT_RECENT:    return g->last_played != 0;
@@ -189,11 +192,28 @@ static int in_category(const Game *g, int cat)
     }
 }
 
+/* Continuar, Todos and Favoritos always show; console tabs only with games. */
+static int cat_visible(int cat)
+{
+    if (cat == CAT_RECENT || cat == CAT_ALL || cat == CAT_FAVORITES) return 1;
+    return S.cat_n[cat] > 0;
+}
+
+static void count_categories(void)
+{
+    memset(S.cat_n, 0, sizeof(S.cat_n));
+    for (int i = 0; i < g_games.count; i++)
+        for (int c = CAT_PSP; c <= CAT_HOMEBREW; c++)
+            if (in_category(&g_games.items[i], c)) S.cat_n[c]++;
+}
+
 /* Rebuild the filtered/sorted list, keeping keep_game focused if present. */
 static void view_build(int keep_game)
 {
     if (!S.order) S.order = xmalloc((g_games.count + 1) * sizeof(int));
     if (!S.order) return;
+    count_categories();
+    if (g_cfg.category < 0 || g_cfg.category >= CAT_COUNT || !cat_visible(g_cfg.category)) g_cfg.category = CAT_ALL;
     S.count = 0;
     for (int i = 0; i < g_games.count; i++)
         if (in_category(&g_games.items[i], g_cfg.category)) S.order[S.count++] = i;
@@ -372,11 +392,38 @@ static void init_particles(void)
     }
 }
 
+/* ROM without box art: a card in the console's colour with its name on it. */
+static void draw_rom_card(const Game *g, u32 seed, float x, float y, float w, float h, float a)
+{
+    u32 base = game_system_color(g);
+    u32 vary = RGBA(seed & 255, (seed >> 8) & 255, (seed >> 16) & 255, 255);
+    base = col_lerp(base, vary, 0.18f);
+    float r = h * 0.12f;
+    draw_round_rect(x, y, w, h, r, col_alpha(col_scale(base, 0.42f) | 0xFF000000, 0.95f * a));
+    draw_round_rect(x + 1, y + 1, w - 2, h * 0.55f, r, col_alpha(base, 0.45f * a));
+
+    char init[2] = { title_letter(g), 0 };
+    text_draw(FONT_BOLD, x + w * 0.78f, y + h * 0.70f, h / 34.f, RGBA(255, 255, 255, (int)(40 * a)), TEXT_CENTER, init);
+
+    const char *label = game_type_label(g);
+    float ls = h / 190.f;
+    float lw = text_width(FONT_BOLD, ls, label) + h * 0.12f;
+    draw_round_rect(x + h * 0.09f, y + h * 0.09f, lw, h * 0.17f, h * 0.085f, RGBA(255, 255, 255, (int)(210 * a)));
+    text_draw(FONT_BOLD, x + h * 0.09f + lw / 2, y + h * 0.215f, ls, col_alpha(col_scale(base, 0.5f) | 0xFF000000, a),
+              TEXT_CENTER, label);
+
+    char fit[128];
+    float ts = h / 150.f;
+    text_fit(FONT_BOLD, ts, w - h * 0.18f, g->title, fit, sizeof(fit));
+    text_draw(FONT_BOLD, x + h * 0.09f, y + h * 0.86f, ts, RGBA(255, 255, 255, (int)(235 * a)), TEXT_LEFT, fit);
+}
+
 /* Placeholder card for games without ICON0 (or still loading). */
 static void draw_card(const Game *g, float x, float y, float w, float h, float a, int loading)
 {
     u32 seed = 2166136261u;
     for (const char *p = g->title; *p; p++) seed = (seed ^ (u8)*p) * 16777619u;
+    if (!loading && game_is_rom(g->type)) { draw_rom_card(g, seed, x, y, w, h, a); return; }
     u32 c1 = RGBA(40 + (seed & 63), 40 + ((seed >> 6) & 63), 70 + ((seed >> 12) & 90), (int)(235 * a));
     u32 c2 = col_scale(c1, 0.45f);
     float r = h * 0.12f;
@@ -463,7 +510,7 @@ static void draw_carousel(void)
         text_draw_shadow(FONT_BOLD, SCR_W / 2, CAR_Y, 0.8f, RGBA(255, 255, 255, (int)(230 * a)), SHADOW, TEXT_CENTER,
                          g_games.count ? "Nada por aquí" : "No se encontraron juegos");
         text_draw_shadow(FONT_REGULAR, SCR_W / 2, CAR_Y + 20, 0.6f, RGBA(255, 255, 255, (int)(170 * a)), SHADOW,
-                         TEXT_CENTER, g_games.count ? msg : "Copia ISO/CSO en /ISO o juegos en /PSP/GAME");
+                         TEXT_CENTER, g_games.count ? msg : "Copia ISO/CSO en /ISO, juegos en /PSP/GAME o ROMs en /ROMS");
         return;
     }
 
@@ -541,13 +588,26 @@ static void draw_top_bar(void)
     float x = 18;
     x += draw_key_pill("L", x, 16, a) + 8;
     float tab_target_x = 0, tab_target_w = 0;
+
+    /* shrink the tabs when every console is present so the clock still fits */
+    float size = 0.56f, gap = 11.f, total = 0;
+    for (int i = 0; i < CAT_COUNT; i++)
+        if (cat_visible(i))
+            total += text_width(i == g_cfg.category ? FONT_BOLD : FONT_REGULAR, size, k_cat_names[i]) + gap;
+    const float avail = 340.f;
+    if (total > avail) {
+        float k = fmaxf(avail / total, 0.8f);
+        size *= k;
+        gap *= k;
+    }
     for (int i = 0; i < CAT_COUNT; i++) {
+        if (!cat_visible(i)) continue;
         int on = i == g_cfg.category;
-        float w = text_width(on ? FONT_BOLD : FONT_REGULAR, 0.56f, k_cat_names[i]);
-        text_draw_shadow(on ? FONT_BOLD : FONT_REGULAR, x, 20, 0.56f,
+        float w = text_width(on ? FONT_BOLD : FONT_REGULAR, size, k_cat_names[i]);
+        text_draw_shadow(on ? FONT_BOLD : FONT_REGULAR, x, 20, size,
                          RGBA(255, 255, 255, (int)((on ? 255 : 150) * a)), SHADOW, TEXT_LEFT, k_cat_names[i]);
         if (on) { tab_target_x = x; tab_target_w = w; }
-        x += w + 11;
+        x += w + gap;
     }
     draw_key_pill("R", x - 4, 16, a);
     if (S.tab_w <= 0) { S.tab_x = tab_target_x; S.tab_w = tab_target_w; }
@@ -697,7 +757,8 @@ static void draw_detail(void)
         case 1: {
             float mb = g->file_size / 1048576.f;
             if (mb >= 1000.f) snprintf(val, sizeof(val), "%.2f GB", mb / 1024.f);
-            else snprintf(val, sizeof(val), "%.0f MB", mb < 1 ? 1 : mb);
+            else if (mb < 1.f) snprintf(val, sizeof(val), "%lu KB", (unsigned long)(g->file_size + 1023) / 1024);
+            else snprintf(val, sizeof(val), "%.0f MB", mb);
             break;
         }
         case 2: snprintf(val, sizeof(val), "%s", game_store_label(g)); break;
@@ -1076,7 +1137,9 @@ static void handle_input(float dt)
 
     if (pressed & (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER)) {
         int d = (pressed & PSP_CTRL_RTRIGGER) ? 1 : -1;
-        g_cfg.category = (g_cfg.category + d + CAT_COUNT) % CAT_COUNT;
+        int c = g_cfg.category;
+        do c = (c + d + CAT_COUNT) % CAT_COUNT; while (!cat_visible(c));
+        g_cfg.category = c;
         view_build(keep);
         S.title_t = 0;
         audio_sfx(SFX_TAB);
@@ -1194,8 +1257,10 @@ static void do_launch(void)
     int r = launch_game(g);
     /* only reached on failure */
     char msg[96];
-    if (r == -1 || !launch_cfw_available())
+    if (r == LAUNCH_ERR_NO_CFW || !launch_cfw_available())
         snprintf(msg, sizeof(msg), "No se detecta CFW (ARK-4 / PRO): no se puede iniciar");
+    else if (r == LAUNCH_ERR_NO_CORE)
+        snprintf(msg, sizeof(msg), "Falta RetroArch con el núcleo %s", launch_core_name(g));
     else
         snprintf(msg, sizeof(msg), "Error al iniciar el juego (0x%08X)", (unsigned)r);
     toast(msg);

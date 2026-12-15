@@ -50,7 +50,7 @@ u8 *png_decode_rgba(const void *data, int size, int *out_w, int *out_h)
     int color = png_get_color_type(png, info);
     int depth = png_get_bit_depth(png, info);
 
-    if (w == 0 || h == 0 || w > 512 || h > 512) png_error(png, "size");
+    if (w == 0 || h == 0 || w > 2048 || h > 2048 || w * h > 1024 * 1024) png_error(png, "size");
 
     if (depth == 16) png_set_strip_16(png);
     if (color == PNG_COLOR_TYPE_PALETTE) png_set_palette_to_rgb(png);
@@ -70,9 +70,45 @@ u8 *png_decode_rgba(const void *data, int size, int *out_w, int *out_h)
 
     xfree(rows);
     png_destroy_read_struct(&png, &info, NULL);
-    *out_w = (int)w;
-    *out_h = (int)h;
-    return pixels;
+    int ow = (int)w, oh = (int)h;
+    u8 *out = image_fit(pixels, &ow, &oh, 512, 512);
+    *out_w = ow;
+    *out_h = oh;
+    return out;
+}
+
+u8 *image_fit(u8 *rgba, int *pw, int *ph, int max_w, int max_h)
+{
+    int w = *pw, h = *ph;
+    if (!rgba || (w <= max_w && h <= max_h)) return rgba;
+    float k = fminf((float)max_w / w, (float)max_h / h);
+    int dw = (int)(w * k + 0.5f), dh = (int)(h * k + 0.5f);
+    if (dw < 1) dw = 1;
+    if (dh < 1) dh = 1;
+    u8 *out = xmalloc(dw * dh * 4);
+    if (!out) return rgba;
+    for (int y = 0; y < dh; y++) {
+        int y0 = y * h / dh, y1 = (y + 1) * h / dh;
+        if (y1 <= y0) y1 = y0 + 1;
+        for (int x = 0; x < dw; x++) {
+            int x0 = x * w / dw, x1 = (x + 1) * w / dw;
+            if (x1 <= x0) x1 = x0 + 1;
+            u32 s[4] = { 0, 0, 0, 0 }, n = 0;
+            for (int yy = y0; yy < y1; yy++) {
+                const u8 *p = rgba + (yy * w + x0) * 4;
+                for (int xx = x0; xx < x1; xx++, p += 4) {
+                    s[0] += p[0]; s[1] += p[1]; s[2] += p[2]; s[3] += p[3];
+                    n++;
+                }
+            }
+            u8 *o = out + (y * dw + x) * 4;
+            o[0] = s[0] / n; o[1] = s[1] / n; o[2] = s[2] / n; o[3] = s[3] / n;
+        }
+    }
+    xfree(rgba);
+    *pw = dw;
+    *ph = dh;
+    return out;
 }
 
 /* ---------------------------------------------------------------- processing */
