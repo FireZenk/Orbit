@@ -71,6 +71,12 @@ int main(int argc, char *argv[])
 
     ui_run(&g_exit_requested);
 
+    /* Leaving with HOME means "take me to the XMB": tell orbitboot.prx (the
+     * VSH plugin that otherwise reopens Orbit) to let the XMB through once. */
+    char flag[300];
+    snprintf(flag, sizeof(flag), "%s/xmb.flag", dir);
+    file_write_all(flag, "1", 1);
+
     sceKernelExitGame();
     return 0;
 }

@@ -2,3 +2,4 @@
 *.elf
 *.prx
 PARAM.SFO
+!plugin/orbitboot.prx

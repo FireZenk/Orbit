@@ -29,7 +29,7 @@ partículas teñidas con el color dominante) y arranque directo vía CFW.
 | △ | Marcar/desmarcar favorito |
 | □ | Orden A-Z / Recientes |
 | SELECT | Fondo: Dinámico · Ambiente · Minimal |
-| HOME / PS | Salir al XMB |
+| HOME / PS | Salir al XMB (también con el plugin) |
 
 ## Instalar en la PSP Go
 
@@ -43,6 +43,27 @@ arranca casi al instante. Guarda `orbit.cfg` (ajustes, último juego) y
 
 Requiere CFW **ARK-4** o **PRO/PRO-C** (mismas NIDs de `SystemCtrlForUser`).
 Sin CFW muestra un aviso en vez de arrancar.
+
+## Sustituir el XMB (volver a Orbit al salir de un juego)
+
+`plugin/orbitboot.prx` es un plugin VSH: cada vez que arranca el XMB (activar
+el CFW, salir de un juego…) abre Orbit en su lugar.
+
+1. Copia `plugin/orbitboot.prx` a `ef0:/seplugins/orbitboot.prx`.
+2. Añade esta línea a `ef0:/seplugins/vsh.txt` (créalo si no existe):
+   ```
+   ef0:/seplugins/orbitboot.prx 1
+   ```
+3. En el menú de recuperación de PRO, comprueba que los plugins VSH están activados.
+
+Para ir al XMB:
+- **HOME → Sí** dentro de Orbit: deja `xmb.flag` y el plugin deja pasar al XMB una vez.
+- Mantener **L** mientras arranca el XMB: salta Orbit esa vez.
+- Mantener **R** mientras arranca el XMB: PRO no carga ningún plugin VSH (rescate).
+
+Para desinstalar, borra la línea de `vsh.txt` o pon `0` en lugar de `1`.
+
+Compilar el plugin: `cd plugin && make`.
 
 ## Compilar
 
@@ -87,5 +108,4 @@ src/sctrl.S    imports SystemCtrlForUser
 ## Pendiente / ideas
 
 - Probar arranque real en ARK-4 y PRO-C (en emulador solo se valida la UI).
-- Usar Orbit como launcher de ARK-4 en lugar del XMB.
 - ZSO/DAX, UMD físico (la PSP Go no tiene), sonidos de navegación, búsqueda.

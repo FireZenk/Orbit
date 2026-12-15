@@ -211,12 +211,41 @@ static void title_from_filename(Game *g, const char *name)
 
 static const char *g_self;
 
+/* Path without its "ms0:"/"ef0:" prefix. */
+static const char *dev_rel(const char *p)
+{
+    const char *c = strchr(p, ':');
+    return c ? c + 1 : p;
+}
+
+static int is_self(const char *path)
+{
+    return g_self && strcasecmp(dev_rel(path), dev_rel(g_self)) == 0;
+}
+
+/* On a PSP Go booted from internal storage the CFW maps ms0: onto ef0:, so the
+ * second pass sees the same files again. Treat a file with the same relative
+ * path and size as an already listed one as that same game. */
+static int is_alias_dup(const char *path, u32 size)
+{
+    const char *rel = dev_rel(path);
+    for (int i = 0; i < g_games.count; i++) {
+        const Game *g = &g_games.items[i];
+        if (g->file_size == size && strcasecmp(dev_rel(g->path), rel) == 0) return 1;
+    }
+    return 0;
+}
+
 static void add_iso(const char *dir, const char *name, const char *short_name, const SceIoStat *st,
                     int store, volatile int *progress)
 {
+    char full[256];
+    snprintf(full, sizeof(full), "%s/%s", dir, name);
+    if (is_alias_dup(full, (u32)st->st_size)) return;
+
     Game *g = list_push();
     if (!g) return;
-    snprintf(g->path, sizeof(g->path), "%s/%s", dir, name);
+    str_copy(g->path, full, sizeof(g->path));
     if (short_name && short_name[0])
         snprintf(g->launch_path, sizeof(g->launch_path), "%s/%s", dir, short_name);
     else
@@ -286,10 +315,11 @@ static void scan_eboot_dir(const char *dir, int store, volatile int *progress)
 
         char eboot[256];
         snprintf(eboot, sizeof(eboot), "%s/%s/EBOOT.PBP", dir, name);
-        if (g_self && strcasecmp(eboot, g_self) == 0) continue;
+        if (is_self(eboot)) continue;
 
         SceIoStat st;
         if (sceIoGetstat(eboot, &st) < 0) continue;
+        if (is_alias_dup(eboot, (u32)st.st_size)) continue;
 
         Game *g = list_push();
         if (!g) break;
