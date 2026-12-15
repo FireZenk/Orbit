@@ -98,12 +98,14 @@ static int launch_homebrew(const Game *g)
  * <core>_libretro.PBP, that takes the content path as argv[1]. Quitting it
  * goes back to the VSH, where orbitboot.prx brings Orbit up again. */
 
-static const char *const k_gb_cores[] = { "gambatte", "gearboy", "sameboy", "tgbdual", NULL };
+/* Gambatte last: on a PSP Go (RetroArch 1.22.2) it reboots the console as
+ * soon as a game starts, while Gearboy runs the same ROMs fine. */
+static const char *const k_gb_cores[] = { "gearboy", "tgbdual", "sameboy", "gambatte", NULL };
 static const char *const k_gba_cores[] = { "gpsp", "mgba", "vba_next", "vbam", NULL };
 
 const char *launch_core_name(const Game *g)
 {
-    return g->type == GAME_GBA ? "gpSP" : "Gambatte";
+    return g->type == GAME_GBA ? "gpSP" : "Gearboy";
 }
 
 #define MAX_CORE_DIRS 8

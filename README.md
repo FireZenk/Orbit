@@ -19,7 +19,7 @@ cada juego (`SND0.AT3`, como el XMB) cuando te paras sobre él.
 | EBOOT PSN (`EG`) | `*/PSP/GAME/*/EBOOT.PBP` | NP9660/UMD |
 | PS1 / POPS (`ME`) | `*/PSP/GAME/*/EBOOT.PBP` | POPS |
 | Homebrew (`MG`) | `*/PSP/GAME/*/EBOOT.PBP` | MS2 / EF2 |
-| Game Boy / Color (`.gb`, `.gbc`) | `*/ROMS/**` (hasta 2 niveles) | RetroArch · Gambatte |
+| Game Boy / Color (`.gb`, `.gbc`) | `*/ROMS/**` (hasta 2 niveles) | RetroArch · Gearboy |
 | Game Boy Advance (`.gba`) | `*/ROMS/**` (hasta 2 niveles) | RetroArch · gpSP |
 
 `ef0:` es la memoria interna de la PSP Go; `ms0:` la tarjeta M2.
@@ -63,9 +63,10 @@ ROM, sin pasar por el menú de RetroArch. Al salir del emulador vuelves a Orbit
 (con el plugin `orbitboot.prx`).
 
 1. Instala RetroArch PSP en `PSP/GAME/RetroArch/` con los núcleos `gpsp`
-   (GBA) y `gambatte` (GB/GBC) en `CORES/`. Orbit busca en cualquier
-   `PSP/GAME/*/CORES`; también acepta `gearboy`/`sameboy`/`tgbdual` y
-   `mgba`/`vba_next`. Se puede forzar uno en `orbit.cfg`:
+   (GBA) y `gearboy` (GB/GBC) en `CORES/`. Orbit busca en cualquier
+   `PSP/GAME/*/CORES`; también acepta `tgbdual`/`sameboy` y
+   `mgba`/`vba_next`. `gambatte` queda como último recurso: en la PSP Go
+   (RetroArch 1.22.2) reinicia la consola al arrancar un juego. Se puede forzar uno en `orbit.cfg`:
    `core_gba=ms0:/PSP/GAME/RetroArch/CORES/gpsp_libretro.PBP`.
 2. Copia las ROMs **descomprimidas** a `ROMS/`.
 3. Carátulas (opcional), con el mismo nombre que la ROM:

@@ -11,7 +11,7 @@ Esfuerzo: ● bajo · ●● medio · ●●● alto. Marca `[x]` al terminar.
 - [x] **L4 · Continuar** ● — pestaña con los 8 últimos juegos lanzados (L desde *Todos*).
 - [ ] **L5 · Menú rápido (START)** ●● — por juego: CPU 222/266/333, plugins on/off, ocultar, favorito. Global: estilo, sonidos, idioma.
 
-- [x] **L15 · Emuladores GB / GBA** ●● — ROMs en `/ROMS`, pestañas GB y GBA, arranque directo del núcleo de RetroArch (Gambatte / gpSP), carátulas libretro, partidas en la ficha. *Pendiente de probar en la PSP con RetroArch real.*
+- [x] **L15 · Emuladores GB / GBA** ●● — ROMs en `/ROMS`, pestañas GB y GBA, arranque directo del núcleo de RetroArch (Gearboy / gpSP), carátulas libretro, partidas en la ficha. Probado en PSP Go con RetroArch 1.22.2 (Gambatte reinicia la consola: descartado).
 
 ### Medio
 - [ ] **L6 · Iconos animados** ●●● — vídeo `ICON1.PMF` en el foco.
