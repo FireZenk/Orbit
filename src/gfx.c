@@ -312,6 +312,29 @@ void draw_soft_dot(float cx, float cy, float radius, u32 c)
 
 static intraFont *g_fonts[2];
 static intraFont *g_alt;
+static intraFont *volatile g_alt_ready;
+
+/* The Japanese fallback font is large (most of the start-up time on a real
+ * PSP Go), so it loads in the background and joins once ready. */
+static int alt_font_thread(SceSize args, void *argp)
+{
+    (void)args; (void)argp;
+    intraFont *f = intraFontLoad("flash0:/font/jpn0.pgf", INTRAFONT_CACHE_MED | INTRAFONT_STRING_UTF8);
+    if (f) intraFontSetEncoding(f, INTRAFONT_STRING_UTF8);
+    g_alt_ready = f;
+    boot_mark("jpn font");
+    sceKernelExitDeleteThread(0);
+    return 0;
+}
+
+/* called from the drawing thread only */
+static void alt_attach(void)
+{
+    if (g_alt || !g_alt_ready) return;
+    g_alt = g_alt_ready;
+    for (int i = 0; i < 2; i++)
+        if (g_fonts[i] && (i == 0 || g_fonts[i] != g_fonts[0])) intraFontSetAltFont(g_fonts[i], g_alt);
+}
 
 int text_init(void)
 {
@@ -319,15 +342,20 @@ int text_init(void)
     g_fonts[FONT_REGULAR] = intraFontLoad("flash0:/font/ltn0.pgf", INTRAFONT_CACHE_MED | INTRAFONT_STRING_UTF8);
     g_fonts[FONT_BOLD] = intraFontLoad("flash0:/font/ltn4.pgf", INTRAFONT_CACHE_MED | INTRAFONT_STRING_UTF8);
     if (!g_fonts[FONT_BOLD]) g_fonts[FONT_BOLD] = g_fonts[FONT_REGULAR];
-    g_alt = intraFontLoad("flash0:/font/jpn0.pgf", INTRAFONT_CACHE_MED | INTRAFONT_STRING_UTF8);
-    for (int i = 0; i < 2; i++) {
-        if (g_fonts[i]) {
-            intraFontSetEncoding(g_fonts[i], INTRAFONT_STRING_UTF8);
-            if (g_alt) intraFontSetAltFont(g_fonts[i], g_alt);
-        }
-    }
-    if (g_alt) intraFontSetEncoding(g_alt, INTRAFONT_STRING_UTF8);
+    for (int i = 0; i < 2; i++)
+        if (g_fonts[i]) intraFontSetEncoding(g_fonts[i], INTRAFONT_STRING_UTF8);
     return g_fonts[FONT_REGULAR] != NULL;
+}
+
+/* Reading the big font from flash0 slows down every other read for a few
+ * seconds on a PSP Go, so the UI starts it once its own start-up reads are done. */
+void text_load_alt_async(void)
+{
+    static int started;
+    if (started) return;
+    started = 1;
+    SceUID th = sceKernelCreateThread("orbit_font", alt_font_thread, 0x2A, 0x4000, PSP_THREAD_ATTR_USER, NULL);
+    if (th >= 0) sceKernelStartThread(th, 0, NULL);
 }
 
 static unsigned int align_flag(int align)
@@ -339,6 +367,7 @@ static unsigned int align_flag(int align)
 
 float text_draw_shadow(int font, float x, float y, float size, u32 color, u32 shadow, int align, const char *s)
 {
+    alt_attach();
     intraFont *f = g_fonts[font];
     if (!f || !s || COL_A(color) == 0) return x;
     intraFontSetStyle(f, size, color, shadow, 0.f, align_flag(align) | INTRAFONT_STRING_UTF8);
@@ -361,6 +390,7 @@ float text_draw(int font, float x, float y, float size, u32 color, int align, co
 
 float text_width(int font, float size, const char *s)
 {
+    alt_attach();
     intraFont *f = g_fonts[font];
     if (!f || !s) return 0;
     intraFontSetStyle(f, size, 0xFFFFFFFF, 0, 0.f, INTRAFONT_STRING_UTF8);

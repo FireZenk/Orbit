@@ -16,7 +16,7 @@ Esfuerzo: ● bajo · ●● medio · ●●● alto. Marca `[x]` al terminar.
 - [ ] **L7 · Vista en cuadrícula** ●● — alternativa al carrusel para bibliotecas grandes.
 - [ ] **L8 · Búsqueda** ●● — teclado rápido, además del salto por letra.
 - [ ] **L9 · Colecciones** ● — subcarpetas de `ISO/` como pestañas.
-- [ ] **L10 · Arranque instantáneo** ●● — caché de iconos ya procesados.
+- [x] **L10 · Arranque instantáneo** ●● — lista desde `cache.txt` al instante con verificación en segundo plano, caché de iconos procesados (`icons/`), y salida de los juegos directa a Orbit sin pasar por el XMB.
 - [ ] **L11 · Espacio libre** ● — memoria interna y M2 en la barra superior.
 
 ### Extras

@@ -61,6 +61,7 @@ enum { FONT_REGULAR = 0, FONT_BOLD = 1 };
 #define TEXT_RIGHT  2
 
 int   text_init(void);
+void  text_load_alt_async(void);   /* Japanese fallback font, in the background */
 float text_draw(int font, float x, float y, float size, u32 color, int align, const char *s);
 float text_draw_shadow(int font, float x, float y, float size, u32 color, u32 shadow, int align, const char *s);
 float text_width(int font, float size, const char *s);

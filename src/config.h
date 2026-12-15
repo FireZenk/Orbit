@@ -20,6 +20,7 @@ const char *config_dir(void);
 void config_load(void);
 void config_save(void);
 /* Favourites and last-played stamps, keyed by game path. */
+void meta_preload(void);
 void meta_apply(void);
 void meta_save(void);
 

@@ -48,6 +48,12 @@ extern GameList g_games;
 /* Scan ms0:/ef0: for ISO/CSO and EBOOTs. cache_path speeds up repeat scans.
  * self_path is the launcher's own EBOOT (excluded from the list). */
 void  games_scan(const char *cache_path, const char *self_path, volatile int *progress);
+/* Same, filling another list (used to check the cached list in the background). */
+void  games_scan_into(GameList *out, const char *cache_path, const char *self_path, volatile int *progress);
+/* Fill g_games straight from the cache file, without touching the storage.
+ * Returns the number of games, or -1 if the cache is missing or too old. */
+int   games_load_cached(const char *cache_path);
+int   games_same(const GameList *a, const GameList *b);
 /* Fetch ICON0/PIC1 bytes for a game (xfree the result). */
 void *games_load_asset(const Game *g, GameAsset which, int *size);
 

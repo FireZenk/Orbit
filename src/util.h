@@ -13,6 +13,12 @@ void *xmemalign(size_t align, size_t n);
 void  xfree(void *p);
 
 u64   now_us(void);
+
+/* Start-up timing: boot_mark() notes ms since main(); boot_log_write() dumps them. */
+void  boot_mark(const char *label);
+void  boot_log_write(const char *path);
+/* Reads (and deletes) the plugin's boot_vsh.txt and logs its marks relative to now. */
+void  boot_import_vsh(const char *dir);
 int   file_exists(const char *path);
 int   dir_exists(const char *path);
 void *file_read_all(const char *path, int *size_out);

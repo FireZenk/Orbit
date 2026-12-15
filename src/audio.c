@@ -28,6 +28,7 @@ static Voice g_voice[SFX_VOICES];
 static volatile int g_voice_next;
 static int g_sfx_ch = -1;
 static SceUID g_sfx_th = -1;
+static volatile int g_sfx_ready;
 
 static float env_ad(float t, float attack, float decay)
 {
@@ -90,13 +91,31 @@ static Sound synth(float secs, int kind)
 static int sfx_thread(SceSize args, void *argp)
 {
     (void)args; (void)argp;
-    static short out[SFX_LEN * 2] __attribute__((aligned(64)));
+    /* The hardware keeps reading a buffer after the blocking call returns,
+     * so alternate between two of them. */
+    static short bufs[2][SFX_LEN * 2] __attribute__((aligned(64)));
+    int cur = 0;
+
+    /* Synthesis takes a noticeable moment on the PSP: do it here, below the
+     * UI's priority, so it never delays start-up; then rise for low latency. */
+    sceKernelChangeThreadPriority(0, 0x2A);   /* below the UI (0x20) and the loader (0x28) */
+    g_snd[SFX_MOVE] = synth(0.045f, SFX_MOVE);
+    g_snd[SFX_TAB] = synth(0.20f, SFX_TAB);
+    g_snd[SFX_LAUNCH] = synth(0.55f, SFX_LAUNCH);
+    g_snd[SFX_FAV] = synth(0.12f, SFX_FAV);
+    g_snd[SFX_OPEN] = synth(0.08f, SFX_OPEN);
+    g_snd[SFX_CLOSE] = synth(0.08f, SFX_CLOSE);
+    g_sfx_ready = 1;
+    boot_mark("sfx ready");
+    sceKernelChangeThreadPriority(0, 0x12);
+
     while (!g_quit) {
+        short *out = bufs[cur];
         int busy = 0;
         for (int v = 0; v < SFX_VOICES; v++) busy |= g_voice[v].id >= 0;
         if (!busy) { sceKernelDelayThread(5000); continue; }
 
-        memset(out, 0, sizeof(out));
+        memset(out, 0, sizeof(bufs[0]));
         for (int v = 0; v < SFX_VOICES; v++) {
             Voice *vo = &g_voice[v];
             int id = vo->id;
@@ -113,13 +132,14 @@ static int sfx_thread(SceSize args, void *argp)
             if (pos >= s->len) vo->id = -1;
         }
         sceAudioOutputPannedBlocking(g_sfx_ch, VOL_SFX, VOL_SFX, out);
+        cur ^= 1;
     }
     return 0;
 }
 
 void audio_sfx(int id)
 {
-    if (!g_sfx_on || g_sfx_ch < 0 || id < 0 || id >= SFX_COUNT || !g_snd[id].len) return;
+    if (!g_sfx_on || !g_sfx_ready || g_sfx_ch < 0 || id < 0 || id >= SFX_COUNT || !g_snd[id].len) return;
     /* a new move tick replaces the previous one instead of stacking */
     if (id == SFX_MOVE)
         for (int v = 0; v < SFX_VOICES; v++)
@@ -135,7 +155,7 @@ void audio_sfx(int id)
 
 static int g_mus_ch = -1;
 static SceUID g_mus_th = -1;
-static int g_atrac_ok;
+static volatile int g_atrac_ok;
 static volatile int g_want = -1;
 
 /* single-slot handover from the loader */
@@ -165,8 +185,20 @@ void audio_music_submit(int game, void *data, int size)
 static int music_thread(SceSize args, void *argp)
 {
     (void)args; (void)argp;
-    static short pcm[2048 * 2] __attribute__((aligned(64)));
+    static short bufs[2][2048 * 2] __attribute__((aligned(64)));   /* see sfx_thread */
+    int cur = 0;
     int id = -1, playing = -1, chlen = 1024, vol = 0;
+
+    /* Loading system modules stalls every other file read for ~2 s on a
+     * PSP Go (measured: a 46 KB icon took 1.9 s). Wait until music is
+     * actually wanted, by then the start-up reads are done. */
+    while (!g_quit && (!g_music_on || g_want < 0)) sceKernelDelayThread(50000);
+    if (g_quit) return 0;
+    int a = sceUtilityLoadModule(PSP_MODULE_AV_AVCODEC);
+    int b = sceUtilityLoadModule(PSP_MODULE_AV_ATRAC3PLUS);
+    g_atrac_ok = (a >= 0 || a == (int)0x80020139) && (b >= 0 || b == (int)0x80020139); /* 139 = already loaded */
+    boot_mark("codecs");
+    if (!g_atrac_ok) return 0;
     void *data = NULL;
     int size = 0;
 
@@ -209,6 +241,7 @@ static int music_thread(SceSize args, void *argp)
             continue;
         }
 
+        short *pcm = bufs[cur];
         int n = 0, end = 0, remain = 0;
         int r = sceAtracDecodeData(id, (u16 *)pcm, &n, &end, &remain);
         if (r < 0 || n <= 0 || end) {
@@ -227,6 +260,7 @@ static int music_thread(SceSize args, void *argp)
             }
         }
         sceAudioOutputPannedBlocking(g_mus_ch, vol, vol, pcm);
+        cur ^= 1;
     }
     if (id >= 0) sceAtracReleaseAtracID(id);
     xfree(data);
@@ -244,12 +278,6 @@ void audio_set_enabled(int sfx, int music)
 void audio_init(void)
 {
     for (int v = 0; v < SFX_VOICES; v++) g_voice[v].id = -1;
-    g_snd[SFX_MOVE] = synth(0.045f, SFX_MOVE);
-    g_snd[SFX_TAB] = synth(0.20f, SFX_TAB);
-    g_snd[SFX_LAUNCH] = synth(0.55f, SFX_LAUNCH);
-    g_snd[SFX_FAV] = synth(0.12f, SFX_FAV);
-    g_snd[SFX_OPEN] = synth(0.08f, SFX_OPEN);
-    g_snd[SFX_CLOSE] = synth(0.08f, SFX_CLOSE);
 
     g_sfx_ch = sceAudioChReserve(PSP_AUDIO_NEXT_CHANNEL, SFX_LEN, PSP_AUDIO_FORMAT_STEREO);
     if (g_sfx_ch >= 0) {
@@ -257,16 +285,11 @@ void audio_init(void)
         if (g_sfx_th >= 0) sceKernelStartThread(g_sfx_th, 0, NULL);
     }
 
-    int a = sceUtilityLoadModule(PSP_MODULE_AV_AVCODEC);
-    int b = sceUtilityLoadModule(PSP_MODULE_AV_ATRAC3PLUS);
-    g_atrac_ok = (a >= 0 || a == (int)0x80020139) && (b >= 0 || b == (int)0x80020139); /* 139 = already loaded */
     g_mutex = sceKernelCreateSema("orbit_music", 0, 1, 1, NULL);
     g_mus_ch = sceAudioChReserve(PSP_AUDIO_NEXT_CHANNEL, 1024, PSP_AUDIO_FORMAT_STEREO);
-    if (g_atrac_ok && g_mus_ch >= 0 && g_mutex >= 0) {
+    if (g_mus_ch >= 0 && g_mutex >= 0) {
         g_mus_th = sceKernelCreateThread("orbit_music", music_thread, 0x14, 0x8000, 0, NULL);
         if (g_mus_th >= 0) sceKernelStartThread(g_mus_th, 0, NULL);
-    } else {
-        g_atrac_ok = 0;
     }
 }
 

@@ -84,7 +84,8 @@ la pantalla se apaga a los 12 s.
 el CFW, salir de un juego…) abre Orbit en su lugar.
 
 1. Copia `plugin/orbitboot.prx` a `ef0:/seplugins/orbitboot.prx`.
-2. Añade esta línea a `ef0:/seplugins/vsh.txt` (créalo si no existe):
+2. Añade esta línea a `ef0:/seplugins/vsh.txt`, `game.txt` y `pops.txt`
+   (créalos si no existen):
    ```
    ef0:/seplugins/orbitboot.prx 1
    ```
@@ -95,7 +96,16 @@ Para ir al XMB:
 - Mantener **L** mientras arranca el XMB: salta Orbit esa vez.
 - Mantener **R** mientras arranca el XMB: PRO no carga ningún plugin VSH (rescate).
 
-Para desinstalar, borra la línea de `vsh.txt` o pon `0` en lugar de `1`.
+En `vsh.txt` abre Orbit en lugar del XMB; en `game.txt` / `pops.txt` hace que
+«Salir del juego» (HOME) vaya directo a Orbit sin arrancar antes el XMB.
+Mantén **L** al salir del juego para ir al XMB.
+
+Al arrancar, Orbit pinta la lista guardada en `cache.txt` al instante y
+comprueba la memoria en segundo plano; si hay juegos nuevos o borrados, la
+lista se actualiza sola. Los iconos ya procesados se guardan en `icons/`.
+`boot.log` guarda los tiempos del último arranque.
+
+Para desinstalar, borra la línea de los tres archivos o pon `0` en lugar de `1`.
 
 Compilar el plugin: `cd plugin && make`.
 

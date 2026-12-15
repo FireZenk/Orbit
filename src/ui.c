@@ -1151,6 +1151,37 @@ static void update_background(float dt)
     S.acc_b = approach(S.acc_b, COL_B(target), 4.f, dt);
 }
 
+static int game_by_path(const char *path)
+{
+    for (int i = 0; path[0] && i < g_games.count; i++)
+        if (strcmp(g_games.items[i].path, path) == 0) return i;
+    return -1;
+}
+
+/* The storage check found changes since the cached list: switch to the real
+ * list, keeping the focus and background on the same games where possible. */
+static void adopt_new_list(void)
+{
+    char keep[256] = "", cur[256] = "", prev[256] = "";
+    if (focused()) str_copy(keep, focused()->path, sizeof(keep));
+    if (S.cur.game >= 0 && S.cur.game < g_games.count) str_copy(cur, g_games.items[S.cur.game].path, sizeof(cur));
+    if (S.prev.game >= 0 && S.prev.game < g_games.count) str_copy(prev, g_games.items[S.prev.game].path, sizeof(prev));
+
+    if (S.detail_open) { S.detail_open = 0; S.detail_t = 0; }
+    detail_free();
+    S.detail_game = -1;
+    audio_music_want(-1);
+
+    loader_adopt_list();
+    meta_apply();
+    xfree(S.order);
+    S.order = NULL;
+    S.cur.game = game_by_path(cur);
+    S.prev.game = game_by_path(prev);
+    S.art_requested = -1;
+    view_build(game_by_path(keep));
+}
+
 static void do_launch(void)
 {
     Game *g = focused();
@@ -1252,9 +1283,11 @@ void ui_run(volatile int *exit_requested)
         draw_splash();
     }
     if (*exit_requested) return;
+    boot_mark("scan done");
 
     if (g_cfg.category < 0 || g_cfg.category >= CAT_COUNT) g_cfg.category = CAT_ALL;
     meta_apply();
+    boot_mark("meta");
     int keep = -1;
     for (int i = 0; i < g_games.count && g_cfg.last_path[0]; i++)
         if (strcmp(g_games.items[i].path, g_cfg.last_path) == 0) { keep = i; break; }
@@ -1263,12 +1296,14 @@ void ui_run(volatile int *exit_requested)
         g_cfg.category = CAT_ALL;
         view_build(keep);
     }
+    boot_mark("view");
     /* swallow buttons held while the splash was up */
     SceCtrlData pad;
     sceCtrlPeekBufferPositive(&pad, 1);
     S.prev_buttons = pad.Buttons;
 
     last = now_us();
+    int boot_stage = 0;
     while (!*exit_requested) {
         u64 t = now_us();
         float dt = clampf((t - last) / 1e6f, 0.f, 0.1f);
@@ -1278,8 +1313,11 @@ void ui_run(volatile int *exit_requested)
 #ifdef ORBIT_DEMO_SLIDE
         S.closed |= S.demo_closed;
 #endif
+        if (loader_list_changed()) adopt_new_list();
         handle_input(dt);
+        if (boot_stage == 0) boot_mark("input");
         update(dt);
+        if (boot_stage == 0) boot_mark("update");
 
         if (S.screen_off) {                 /* backlight off: just poll */
             sceKernelDelayThread(60000);
@@ -1301,6 +1339,30 @@ void ui_run(volatile int *exit_requested)
             if (black > 0) draw_rect(0, 0, SCR_W, SCR_H, RGBA(0, 0, 0, (int)(255 * black)));
         }
         gfx_end();
+        if (boot_stage == 0) { boot_mark("first frame"); boot_stage = 1; }
+        if (boot_stage == 1 && (!focused() || focused()->icon_state >= ICON_READY)) {
+            char p[300];
+            boot_mark("focus icon");
+            snprintf(p, sizeof(p), "%s/boot.log", config_dir());
+            boot_log_write(p);
+            boot_stage = 2;
+        }
+        if (boot_stage >= 2 || S.time > 4.f) text_load_alt_async();
+        if (boot_stage == 2 && loader_list_verified()) {
+            char p[300];
+            snprintf(p, sizeof(p), "%s/boot.log", config_dir());
+            boot_log_write(p);
+            boot_stage = 3;
+        }
+        /* once more a few seconds in, for the background threads' marks */
+        static u64 boot_t0;
+        if (!boot_t0) boot_t0 = t;
+        if (boot_stage == 3 && t - boot_t0 > 6000000) {
+            char p[300];
+            snprintf(p, sizeof(p), "%s/boot.log", config_dir());
+            boot_log_write(p);
+            boot_stage = 4;
+        }
         if (S.off_fade >= 1.f && !S.screen_off) {
             slide_backlight(0);
             S.screen_off = 1;

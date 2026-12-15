@@ -5,6 +5,8 @@
 #include "audio.h"
 
 #include <pspkernel.h>
+#include <pspiofilemgr.h>
+#include <stdio.h>
 #include <string.h>
 
 #define WANT_MAX 40
@@ -34,10 +36,93 @@ static DetailResult g_dbox;
 
 static int g_snd_done = -1;
 
+/* Background check of the cached list: 0 idle, 1 new list waiting for the
+ * UI to adopt it (loader paused), 2 adopted. */
+static volatile int g_swap;
+static volatile int g_verified;
+static GameList g_fresh;
+
+/* ------------------------------------------------------------ icon cache */
+
+/* Finished icons are kept in ORBIT/icons/, so the next start shows them
+ * without digging ICON0.PNG out of a large ISO (slow on FAT) and decoding it.
+ * File: "OIC1", u16 w, u16 h, u32 accent, then w*h RGBA pixels.
+ * w = h = 0 records that the game has no icon. */
+
+#define ICON_MAGIC 0x3143494F   /* "OIC1" */
+
+static char g_icon_dir[300];
+
+static void icon_cache_path(const Game *g, char *out, int cap)
+{
+    u32 h = 2166136261u;   /* FNV-1a over path, size and date */
+    for (const char *c = g->path; *c; c++) h = (h ^ (u8)*c) * 16777619u;
+    h = (h ^ g->file_size) * 16777619u;
+    h = (h ^ g->file_mtime) * 16777619u;
+    snprintf(out, cap, "%s/%08lx.ico", g_icon_dir, (unsigned long)h);
+}
+
+static int icon_cache_load(Game *g)
+{
+    if (!g_icon_dir[0]) return 0;
+    char path[340];
+    icon_cache_path(g, path, sizeof(path));
+    int size = 0;
+    u8 *buf = file_read_all(path, &size);
+    if (!buf) return 0;
+    int ok = 0;
+    if (size >= 12 && *(u32 *)buf == ICON_MAGIC) {
+        int w = buf[4] | buf[5] << 8, h = buf[6] | buf[7] << 8;
+        u32 accent = buf[8] | buf[9] << 8 | buf[10] << 16 | (u32)buf[11] << 24;
+        if (w == 0 && h == 0) {
+            g->icon_accent = accent;
+            g->icon = NULL;
+            g->icon_state = ICON_MISSING;
+            ok = 1;
+        } else if (size >= 12 + w * h * 4) {
+            Texture *t = tex_create(w, h);
+            if (t) {
+                const u8 *px = buf + 12;
+                for (int y = 0; y < h; y++) memcpy(t->data + y * t->tw, px + y * w * 4, w * 4);
+                tex_commit(t);
+                g->icon_accent = accent;
+                g->icon = t;
+                g->icon_state = ICON_READY;
+                ok = 1;
+            }
+        }
+    }
+    xfree(buf);
+    return ok;
+}
+
+static void icon_cache_save(const Game *g, const Texture *t, u32 accent)
+{
+    if (!g_icon_dir[0]) return;
+    int w = t ? t->w : 0, h = t ? t->h : 0;
+    int size = 12 + w * h * 4;
+    u8 *buf = xmalloc(size);
+    if (!buf) return;
+    *(u32 *)buf = ICON_MAGIC;
+    buf[4] = w; buf[5] = w >> 8; buf[6] = h; buf[7] = h >> 8;
+    buf[8] = accent; buf[9] = accent >> 8; buf[10] = accent >> 16; buf[11] = accent >> 24;
+    for (int y = 0; y < h; y++) memcpy(buf + 12 + y * w * 4, t->data + y * t->tw, w * 4);
+    char path[340];
+    icon_cache_path(g, path, sizeof(path));
+    file_write_all(path, buf, size);
+    xfree(buf);
+}
+
 /* ---------------------------------------------------------------- jobs */
+
+static int g_icons_logged;
 
 static void load_icon(Game *g)
 {
+    int first = !g_icons_logged++;
+    if (first) boot_mark("icon start");
+    if (icon_cache_load(g)) { if (first) boot_mark("icon cached"); return; }
+    if (first) boot_mark("icon miss");
     int size = 0;
     void *png = games_load_asset(g, ASSET_ICON0, &size);
     Texture *tex = NULL;
@@ -52,6 +137,8 @@ static void load_icon(Game *g)
             xfree(rgba);
         }
     }
+    /* only cache what was really decoded: a NULL read may be a passing error */
+    if (tex) icon_cache_save(g, tex, accent);
     g->icon_accent = accent;
     g->icon = tex;
     g->icon_state = tex ? ICON_READY : ICON_MISSING;
@@ -155,15 +242,51 @@ static int pick_icon(int from, int to)
     return -1;
 }
 
+/* Scan the storage for real and compare with the list drawn from the cache.
+ * Only if something changed does the UI swap lists (rare: games added,
+ * removed or renamed since the last run). */
+static void verify_list(void)
+{
+    memset(&g_fresh, 0, sizeof(g_fresh));
+    games_scan_into(&g_fresh, g_cache_path, g_self_path, NULL);
+    if (games_same(&g_fresh, &g_games)) {
+        xfree(g_fresh.items);
+        memset(&g_fresh, 0, sizeof(g_fresh));
+        return;
+    }
+    g_swap = 1;
+    while (g_swap == 1 && !g_quit) sceKernelDelayThread(4000);
+    /* jobs referred to indices of the old list */
+    g_art_done = g_detail_done = g_snd_done = -1;
+}
+
 static int loader_thread(SceSize args, void *argp)
 {
     (void)args; (void)argp;
-    games_scan(g_cache_path, g_self_path, &g_scan_progress);
-    g_scan_done = 1;
+    int verified = 0, waited = 0;
+    if (games_load_cached(g_cache_path) >= 0) {
+        g_scan_done = 1;                 /* the UI can draw right away */
+    } else {
+        games_scan(g_cache_path, g_self_path, &g_scan_progress);
+        g_scan_done = 1;
+        verified = 1;
+        g_verified = 1;
+    }
 
     while (!g_quit) {
         int idx = pick_icon(0, WANT_URGENT);
         if (idx >= 0) { load_icon(&g_games.items[idx]); continue; }
+
+        if (!verified) {
+            /* give the UI a moment to say what is focused, so the first
+             * icons come before the (slower) storage check */
+            if (g_want_n == 0 && waited++ < 20) { sceKernelDelayThread(8000); continue; }
+            verified = 1;
+            verify_list();
+            boot_mark(g_swap ? "list changed" : "list checked");
+            g_verified = 1;
+            continue;
+        }
 
         int art = g_art_req;
         if (art >= 0 && art != g_art_done && art < g_games.count) {
@@ -200,6 +323,14 @@ void loader_start(const char *cache_path, const char *self_path)
 {
     str_copy(g_cache_path, cache_path, sizeof(g_cache_path));
     str_copy(g_self_path, self_path, sizeof(g_self_path));
+    str_copy(g_icon_dir, cache_path, sizeof(g_icon_dir));
+    char *slash = strrchr(g_icon_dir, '/');
+    if (slash) {
+        str_copy(slash, "/icons", sizeof(g_icon_dir) - (slash - g_icon_dir));
+        sceIoMkdir(g_icon_dir, 0777);
+    } else {
+        g_icon_dir[0] = 0;
+    }
     g_thread = sceKernelCreateThread("orbit_loader", loader_thread, 0x28, 0x20000, PSP_THREAD_ATTR_USER, NULL);
     if (g_thread >= 0) sceKernelStartThread(g_thread, 0, NULL);
     else {
@@ -210,6 +341,34 @@ void loader_start(const char *cache_path, const char *self_path)
 }
 
 int loader_scan_done(void) { return g_scan_done; }
+
+int loader_list_changed(void) { return g_swap == 1; }
+int loader_list_verified(void) { return g_verified; }
+
+void loader_adopt_list(void)
+{
+    if (g_swap != 1) return;
+    /* the loader is paused: nothing is loading, free the old list */
+    for (int i = 0; i < g_games.count; i++)
+        if (g_games.items[i].icon) tex_free(g_games.items[i].icon);
+    xfree(g_games.items);
+    g_games = g_fresh;
+    memset(&g_fresh, 0, sizeof(g_fresh));
+    g_want_n = 0;
+    g_art_req = -1;
+    g_detail_req = -1;
+    if (g_box_full) {
+        tex_free(g_box.art);
+        tex_free(g_box.ambient);
+        g_box_full = 0;
+    }
+    if (g_dbox_full) {
+        tex_free(g_dbox.pic0);
+        tex_free(g_dbox.save_icon);
+        g_dbox_full = 0;
+    }
+    g_swap = 2;
+}
 int loader_scan_progress(void) { return g_scan_progress; }
 
 void loader_set_focus(const int *order, int count, int pos)

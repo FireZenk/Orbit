@@ -9,6 +9,7 @@
 #include <string.h>
 
 GameList g_games;
+static GameList *L = &g_games;   /* list being filled by a scan */
 
 #define MAX_ASSET (1024 * 1024)
 
@@ -21,18 +22,18 @@ typedef SceIoFatDirentPrivate MsPrivDirent;
 
 static Game *list_push(void)
 {
-    if (g_games.count == g_games.cap) {
-        int ncap = g_games.cap ? g_games.cap * 2 : 64;
+    if (L->count == L->cap) {
+        int ncap = L->cap ? L->cap * 2 : 64;
         Game *n = xmalloc(ncap * sizeof(Game));
         if (!n) return NULL;
-        if (g_games.items) {
-            memcpy(n, g_games.items, g_games.count * sizeof(Game));
-            xfree(g_games.items);
+        if (L->items) {
+            memcpy(n, L->items, L->count * sizeof(Game));
+            xfree(L->items);
         }
-        g_games.items = n;
-        g_games.cap = ncap;
+        L->items = n;
+        L->cap = ncap;
     }
-    Game *g = &g_games.items[g_games.count++];
+    Game *g = &L->items[L->count++];
     memset(g, 0, sizeof(*g));
     return g;
 }
@@ -43,8 +44,10 @@ typedef struct {
     char path[256];
     char title[128];
     char disc_id[16];
+    char launch[256];
     u32  size, mtime;
-    u8   type;
+    u8   type, store;
+    u8   full;      /* has every field games_load_cached needs */
 } CacheEntry;
 
 static CacheEntry *g_cache;
@@ -62,19 +65,24 @@ static void cache_load(const char *path)
 
     char *save = NULL;
     for (char *line = strtok_r(txt, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
-        /* size \t mtime \t type \t disc_id \t title \t path */
-        char *f[6];
+        /* size \t mtime \t type \t disc_id \t title \t path [\t store \t launch_path] */
+        char *f[8];
         int nf = 0;
         char *p = line;
-        while (nf < 6) {
+        while (nf < 8) {
             f[nf++] = p;
             char *t = strchr(p, '\t');
             if (!t) break;
             *t = 0;
             p = t + 1;
         }
-        if (nf != 6) continue;
+        if (nf != 6 && nf != 8) continue;
         CacheEntry *e = &g_cache[g_cache_n++];
+        if (nf == 8) {
+            e->store = (u8)atoi(f[6]);
+            str_copy(e->launch, f[7], sizeof(e->launch));
+            e->full = e->launch[0] != 0;
+        }
         e->size = strtoul(f[0], NULL, 10);
         e->mtime = strtoul(f[1], NULL, 10);
         e->type = (u8)atoi(f[2]);
@@ -95,14 +103,15 @@ static const CacheEntry *cache_find(const char *path, u32 size, u32 mtime)
 
 static void cache_save(const char *path)
 {
-    int cap = g_games.count * 420 + 16;
+    int cap = L->count * 700 + 16;
     char *buf = xmalloc(cap);
     if (!buf) return;
     int n = 0;
-    for (int i = 0; i < g_games.count; i++) {
-        const Game *g = &g_games.items[i];
-        n += snprintf(buf + n, cap - n, "%lu\t%lu\t%d\t%s\t%s\t%s\n", (unsigned long)g->file_size,
-                      (unsigned long)g->file_mtime, g->type, g->disc_id, g->title, g->path);
+    for (int i = 0; i < L->count; i++) {
+        const Game *g = &L->items[i];
+        n += snprintf(buf + n, cap - n, "%lu\t%lu\t%d\t%s\t%s\t%s\t%d\t%s\n", (unsigned long)g->file_size,
+                      (unsigned long)g->file_mtime, g->type, g->disc_id, g->title, g->path, g->store,
+                      g->launch_path);
         if (n >= cap) { n = cap - 1; break; }
     }
     file_write_all(path, buf, n);
@@ -230,8 +239,8 @@ static int is_self(const char *path)
 static int is_alias_dup(const char *path, u32 size)
 {
     const char *rel = dev_rel(path);
-    for (int i = 0; i < g_games.count; i++) {
-        const Game *g = &g_games.items[i];
+    for (int i = 0; i < L->count; i++) {
+        const Game *g = &L->items[i];
         if (g->file_size == size && strcasecmp(dev_rel(g->path), rel) == 0) return 1;
     }
     return 0;
@@ -336,7 +345,7 @@ static void scan_eboot_dir(const char *dir, int store, volatile int *progress)
             str_copy(g->disc_id, c->disc_id, sizeof(g->disc_id));
             g->type = c->type;
         } else if (read_pbp_info(eboot, g) < 0) {
-            g_games.count--; /* not a valid PBP */
+            L->count--; /* not a valid PBP */
             continue;
         }
         if (!g->title[0]) str_copy(g->title, name, sizeof(g->title));
@@ -347,8 +356,9 @@ static void scan_eboot_dir(const char *dir, int store, volatile int *progress)
     sceIoDclose(d);
 }
 
-void games_scan(const char *cache_path, const char *self_path, volatile int *progress)
+void games_scan_into(GameList *out, const char *cache_path, const char *self_path, volatile int *progress)
 {
+    L = out;
     g_self = self_path;
     g_cache = NULL;
     g_cache_n = 0;
@@ -370,6 +380,53 @@ void games_scan(const char *cache_path, const char *self_path, volatile int *pro
     xfree(g_cache);
     g_cache = NULL;
     g_cache_n = 0;
+    L = &g_games;
+}
+
+void games_scan(const char *cache_path, const char *self_path, volatile int *progress)
+{
+    games_scan_into(&g_games, cache_path, self_path, progress);
+}
+
+int games_load_cached(const char *cache_path)
+{
+    g_cache = NULL;
+    g_cache_n = 0;
+    cache_load(cache_path);
+    int ok = g_cache_n > 0;
+    for (int i = 0; i < g_cache_n; i++) ok &= g_cache[i].full;
+    if (ok) {
+        L = &g_games;
+        for (int i = 0; i < g_cache_n; i++) {
+            const CacheEntry *e = &g_cache[i];
+            Game *g = list_push();
+            if (!g) break;
+            str_copy(g->path, e->path, sizeof(g->path));
+            str_copy(g->launch_path, e->launch, sizeof(g->launch_path));
+            str_copy(g->title, e->title, sizeof(g->title));
+            str_copy(g->disc_id, e->disc_id, sizeof(g->disc_id));
+            g->type = e->type;
+            g->store = e->store;
+            g->file_size = e->size;
+            g->file_mtime = e->mtime;
+        }
+    }
+    xfree(g_cache);
+    g_cache = NULL;
+    g_cache_n = 0;
+    return ok ? g_games.count : -1;
+}
+
+int games_same(const GameList *a, const GameList *b)
+{
+    if (a->count != b->count) return 0;
+    for (int i = 0; i < a->count; i++) {
+        const Game *x = &a->items[i], *y = &b->items[i];
+        if (x->file_size != y->file_size || x->file_mtime != y->file_mtime || x->type != y->type ||
+            strcmp(x->path, y->path) || strcmp(x->launch_path, y->launch_path) || strcmp(x->title, y->title))
+            return 0;
+    }
+    return 1;
 }
 
 /* ------------------------------------------------------------------- assets */

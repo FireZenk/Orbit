@@ -16,6 +16,11 @@ typedef struct {
 void loader_start(const char *cache_path, const char *self_path);
 int  loader_scan_done(void);
 int  loader_scan_progress(void);
+/* The list shown at start comes from the cache; once the storage has been
+ * checked, a changed list waits here until the UI adopts it (main thread). */
+int  loader_list_changed(void);
+void loader_adopt_list(void);
+int  loader_list_verified(void);
 
 /* Main thread tells the loader where the user is looking. */
 void loader_set_focus(const int *order, int count, int focus_pos);

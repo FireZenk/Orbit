@@ -9,7 +9,7 @@ PRX_EXPORTS     = exports.exp
 USE_KERNEL_LIBS = 1
 PSP_FW_VERSION  = 660
 
-LIBS = -lpspsystemctrl_kernel -lpsploadcore_kernel_660
+LIBS = -lpspsystemctrl_kernel -lpsploadcore_kernel_660 -lpsprtc_driver
 
 PSPSDK = $(shell psp-config --pspsdk-path)
 include $(PSPSDK)/lib/build.mak

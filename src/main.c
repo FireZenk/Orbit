@@ -49,6 +49,7 @@ static void setup_callbacks(void)
 
 int main(int argc, char *argv[])
 {
+    boot_mark("main");
     setup_callbacks();
     mem_init();
     /* Full speed while scanning and decoding artwork; the CFW resets the
@@ -62,16 +63,23 @@ int main(int argc, char *argv[])
     char *slash = strrchr(dir, '/');
     if (slash) *slash = 0;
     config_set_dir(dir);
+    boot_import_vsh(dir);
     config_load();
+    meta_preload();
+
+    /* scan first: the loader reads the storage while fonts and modules load */
+    char cache[300];
+    snprintf(cache, sizeof(cache), "%s/cache.txt", dir);
+    loader_start(cache, self);
+    boot_mark("loader");
 
     gfx_init();
     text_init();
-
-    char cache[300];
-    snprintf(cache, sizeof(cache), "%s/cache.txt", dir);
+    boot_mark("fonts");
     slide_init(dir);
+    boot_mark("slide");
     audio_init();
-    loader_start(cache, self);
+    boot_mark("audio");
 
     ui_run(&g_exit_requested);
     audio_shutdown();

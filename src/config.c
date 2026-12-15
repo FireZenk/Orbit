@@ -56,12 +56,26 @@ void config_save(void)
 }
 
 /* meta.txt: "<favorite>\t<last_played>\t<path>" per line */
-void meta_apply(void)
+/* meta.txt read once at start-up, before the loader starts using the
+ * storage, so applying it never waits behind the background scan */
+static char *g_meta_txt;
+static int g_meta_read;
+
+void meta_preload(void)
 {
     char p[300];
     path_in_dir(p, sizeof(p), "meta.txt");
-    char *txt = file_read_all(p, NULL);
+    g_meta_txt = file_read_all(p, NULL);
+    g_meta_read = 1;
+}
+
+void meta_apply(void)
+{
+    if (!g_meta_read) meta_preload();
+    if (!g_meta_txt) return;
+    char *txt = xmalloc(strlen(g_meta_txt) + 1);
     if (!txt) return;
+    strcpy(txt, g_meta_txt);
     char *save = NULL;
     for (char *l = strtok_r(txt, "\r\n", &save); l; l = strtok_r(NULL, "\r\n", &save)) {
         char *t1 = strchr(l, '\t');
@@ -84,6 +98,10 @@ void meta_apply(void)
 
 void meta_save(void)
 {
+    /* the start-up copy is stale from now on: re-read on the next apply */
+    xfree(g_meta_txt);
+    g_meta_txt = NULL;
+    g_meta_read = 0;
     int cap = g_games.count * 280 + 16;
     char *buf = xmalloc(cap);
     if (!buf) return;

@@ -1,4 +1,6 @@
 #include "util.h"
+#include <pspiofilemgr.h>
+#include <stdio.h>
 
 #include <pspkernel.h>
 #include <psprtc.h>
@@ -123,4 +125,65 @@ float ease_out_cubic(float t)
     t = clampf(t, 0.0f, 1.0f);
     float u = 1.0f - t;
     return 1.0f - u * u * u;
+}
+
+/* ------------------------------------------------------------ boot timing */
+
+static char g_boot_log[512];
+static int  g_boot_len;
+static u64  g_boot_t0;
+
+void boot_mark(const char *label)
+{
+    u64 t = now_us();
+    if (!g_boot_t0) g_boot_t0 = t;
+    if (g_boot_len < (int)sizeof(g_boot_log) - 48)
+        g_boot_len += snprintf(g_boot_log + g_boot_len, sizeof(g_boot_log) - g_boot_len, "%-14s %6d ms\n", label,
+                               (int)((t - g_boot_t0) / 1000));
+}
+
+void boot_log_write(const char *path)
+{
+    file_write_all(path, g_boot_log, g_boot_len);
+}
+
+static u64 parse_u64(const char *s)
+{
+    u64 v = 0;
+    for (;; s++) {   /* hex, as written by orbitboot.prx */
+        int d = *s >= '0' && *s <= '9' ? *s - '0' : *s >= 'a' && *s <= 'f' ? *s - 'a' + 10 : -1;
+        if (d < 0) break;
+        v = v * 16 + (u64)d;
+    }
+    return v;
+}
+
+void boot_import_vsh(const char *dir)
+{
+    char path[300], buf[128];
+    snprintf(path, sizeof(path), "%s/boot_vsh.txt", dir);
+    SceUID fd = sceIoOpen(path, PSP_O_RDONLY, 0);
+    if (fd < 0) return;
+    int n = sceIoRead(fd, buf, sizeof(buf) - 1);
+    sceIoClose(fd);
+    sceIoRemove(path);
+    if (n <= 0) return;
+    buf[n] = 0;
+
+    u64 now = 0;
+    sceRtcGetCurrentTick(&now);
+    /* each line: "name ticks"; log how long before Orbit's main() it happened */
+    for (char *line = buf; *line;) {
+        char *end = strchr(line, '\n');
+        if (end) *end = 0;
+        char *sp = strchr(line, ' ');
+        if (sp && g_boot_len < (int)sizeof(g_boot_log) - 48) {
+            *sp = 0;
+            u64 t = parse_u64(sp + 1);
+            int ms = t && t <= now ? (int)((now - t) / 1000) : -1;
+            g_boot_len += snprintf(g_boot_log + g_boot_len, sizeof(g_boot_log) - g_boot_len, "%-14s %6d ms\n", line, -ms);
+        }
+        if (!end) break;
+        line = end + 1;
+    }
 }
