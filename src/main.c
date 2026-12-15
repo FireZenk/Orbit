@@ -1,0 +1,76 @@
+/*
+ * Orbit - a fast, modern game launcher for PSP / PSP Go custom firmware.
+ *
+ * Lists ISO/CSO images and EBOOTs from the Memory Stick and the PSP Go
+ * internal storage, shows them in an animated carousel with backgrounds
+ * generated from each game's artwork, and boots them through the CFW
+ * (ARK-4 or PRO) SystemControl API.
+ */
+#include <pspkernel.h>
+#include <psppower.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "config.h"
+#include "gfx.h"
+#include "loader.h"
+#include "ui.h"
+#include "util.h"
+
+PSP_MODULE_INFO("Orbit", PSP_MODULE_USER, 1, 0);
+PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
+PSP_HEAP_SIZE_KB(-2048);
+
+static volatile int g_exit_requested;
+
+static int exit_callback(int a, int b, void *c)
+{
+    (void)a; (void)b; (void)c;
+    g_exit_requested = 1;
+    return 0;
+}
+
+static int callback_thread(SceSize args, void *argp)
+{
+    (void)args; (void)argp;
+    int cb = sceKernelCreateCallback("orbit_exit", exit_callback, NULL);
+    sceKernelRegisterExitCallback(cb);
+    sceKernelSleepThreadCB();
+    return 0;
+}
+
+static void setup_callbacks(void)
+{
+    int th = sceKernelCreateThread("orbit_cb", callback_thread, 0x11, 0xFA0, PSP_THREAD_ATTR_USER, NULL);
+    if (th >= 0) sceKernelStartThread(th, 0, NULL);
+}
+
+int main(int argc, char *argv[])
+{
+    setup_callbacks();
+    mem_init();
+    /* Full speed while scanning and decoding artwork; the CFW resets the
+     * clock for each game it boots. */
+    scePowerSetClockFrequency(333, 333, 166);
+
+    char self[256] = "ms0:/PSP/GAME/ORBIT/EBOOT.PBP";
+    if (argc > 0 && argv[0] && strchr(argv[0], ':')) str_copy(self, argv[0], sizeof(self));
+    char dir[256];
+    str_copy(dir, self, sizeof(dir));
+    char *slash = strrchr(dir, '/');
+    if (slash) *slash = 0;
+    config_set_dir(dir);
+    config_load();
+
+    gfx_init();
+    text_init();
+
+    char cache[300];
+    snprintf(cache, sizeof(cache), "%s/cache.txt", dir);
+    loader_start(cache, self);
+
+    ui_run(&g_exit_requested);
+
+    sceKernelExitGame();
+    return 0;
+}

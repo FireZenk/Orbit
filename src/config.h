@@ -1,0 +1,23 @@
+#ifndef ORBIT_CONFIG_H
+#define ORBIT_CONFIG_H
+
+#include "games.h"
+
+typedef struct {
+    int  bg_mode;        /* 0 dynamic art, 1 ambient, 2 minimal */
+    int  sort_mode;      /* 0 A-Z, 1 recent */
+    int  category;       /* tab index */
+    char last_path[256]; /* focused game on exit/launch */
+} Config;
+
+extern Config g_cfg;
+
+void config_set_dir(const char *dir);
+const char *config_dir(void);
+void config_load(void);
+void config_save(void);
+/* Favourites and last-played stamps, keyed by game path. */
+void meta_apply(void);
+void meta_save(void);
+
+#endif

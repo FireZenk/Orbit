@@ -1,0 +1,92 @@
+#include "config.h"
+#include "util.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+Config g_cfg;
+static char g_dir[256] = "ms0:/PSP/GAME/ORBIT";
+
+void config_set_dir(const char *dir) { str_copy(g_dir, dir, sizeof(g_dir)); }
+const char *config_dir(void) { return g_dir; }
+
+static void path_in_dir(char *out, size_t cap, const char *file)
+{
+    snprintf(out, cap, "%s/%s", g_dir, file);
+}
+
+void config_load(void)
+{
+    memset(&g_cfg, 0, sizeof(g_cfg));
+    char p[300];
+    path_in_dir(p, sizeof(p), "orbit.cfg");
+    char *txt = file_read_all(p, NULL);
+    if (!txt) return;
+    char *save = NULL;
+    for (char *l = strtok_r(txt, "\r\n", &save); l; l = strtok_r(NULL, "\r\n", &save)) {
+        char *eq = strchr(l, '=');
+        if (!eq) continue;
+        *eq = 0;
+        const char *k = l, *v = eq + 1;
+        if (!strcmp(k, "background")) g_cfg.bg_mode = atoi(v) % 3;
+        else if (!strcmp(k, "sort")) g_cfg.sort_mode = atoi(v) % 2;
+        else if (!strcmp(k, "category")) g_cfg.category = atoi(v);
+        else if (!strcmp(k, "last")) str_copy(g_cfg.last_path, v, sizeof(g_cfg.last_path));
+    }
+    xfree(txt);
+}
+
+void config_save(void)
+{
+    char p[300], buf[512];
+    path_in_dir(p, sizeof(p), "orbit.cfg");
+    int n = snprintf(buf, sizeof(buf), "background=%d\nsort=%d\ncategory=%d\nlast=%s\n",
+                     g_cfg.bg_mode, g_cfg.sort_mode, g_cfg.category, g_cfg.last_path);
+    file_write_all(p, buf, n);
+}
+
+/* meta.txt: "<favorite>\t<last_played>\t<path>" per line */
+void meta_apply(void)
+{
+    char p[300];
+    path_in_dir(p, sizeof(p), "meta.txt");
+    char *txt = file_read_all(p, NULL);
+    if (!txt) return;
+    char *save = NULL;
+    for (char *l = strtok_r(txt, "\r\n", &save); l; l = strtok_r(NULL, "\r\n", &save)) {
+        char *t1 = strchr(l, '\t');
+        if (!t1) continue;
+        char *t2 = strchr(t1 + 1, '\t');
+        if (!t2) continue;
+        *t1 = 0; *t2 = 0;
+        const char *path = t2 + 1;
+        for (int i = 0; i < g_games.count; i++) {
+            Game *g = &g_games.items[i];
+            if (strcmp(g->path, path) == 0) {
+                g->favorite = atoi(l) ? 1 : 0;
+                g->last_played = strtoul(t1 + 1, NULL, 10);
+                break;
+            }
+        }
+    }
+    xfree(txt);
+}
+
+void meta_save(void)
+{
+    int cap = g_games.count * 280 + 16;
+    char *buf = xmalloc(cap);
+    if (!buf) return;
+    int n = 0;
+    for (int i = 0; i < g_games.count; i++) {
+        const Game *g = &g_games.items[i];
+        if (!g->favorite && !g->last_played) continue;
+        n += snprintf(buf + n, cap - n, "%d\t%lu\t%s\n", g->favorite, (unsigned long)g->last_played, g->path);
+        if (n >= cap) { n = cap - 1; break; }
+    }
+    char p[300];
+    path_in_dir(p, sizeof(p), "meta.txt");
+    file_write_all(p, buf, n);
+    xfree(buf);
+}
