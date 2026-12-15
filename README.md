@@ -130,7 +130,8 @@ Mantén **L** al salir del juego para ir al XMB.
 
 Al arrancar, Orbit pinta la lista guardada en `cache.txt` al instante y
 comprueba la memoria en segundo plano; si hay juegos nuevos o borrados, la
-lista se actualiza sola. Los iconos ya procesados se guardan en `icons/`.
+lista se actualiza sola. Los iconos ya procesados se guardan en `icons/` y los
+sonidos generados en `sfx.bin` (bórralo para regenerarlos).
 `boot.log` guarda los tiempos del último arranque.
 
 Para desinstalar, borra la línea de los tres archivos o pon `0` en lugar de `1`.

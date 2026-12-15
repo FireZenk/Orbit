@@ -3,9 +3,11 @@
 #include <pspatrac3.h>
 #include <psputility.h>
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "audio.h"
+#include "config.h"
 #include "util.h"
 
 #define RATE        44100
@@ -88,6 +90,72 @@ static Sound synth(float secs, int kind)
     return s;
 }
 
+/* Synthesis takes ~3 s on a PSP Go, so the result is kept in ORBIT/sfx.bin:
+ * "OSF1", u32 version, u32 count, count x u32 length, then the PCM of each
+ * sound one after another. Bump SFX_CACHE_VER whenever synth() changes. */
+#define SFX_CACHE_MAGIC 0x3146534F   /* "OSF1" */
+#define SFX_CACHE_VER   1
+
+static const float k_sfx_secs[SFX_COUNT] = {
+    [SFX_MOVE] = 0.045f, [SFX_TAB] = 0.20f, [SFX_LAUNCH] = 0.55f,
+    [SFX_FAV] = 0.12f,   [SFX_OPEN] = 0.08f, [SFX_CLOSE] = 0.08f,
+};
+
+static void sfx_cache_path(char *out, int cap)
+{
+    snprintf(out, cap, "%s/sfx.bin", config_dir());
+}
+
+static int sfx_cache_load(void)
+{
+    char p[300];
+    sfx_cache_path(p, sizeof(p));
+    int size = 0;
+    u8 *d = file_read_all(p, &size);
+    if (!d) return 0;
+    const u32 *h = (const u32 *)d;
+    int hdr = (3 + SFX_COUNT) * 4, total = hdr;
+    int ok = size >= hdr && h[0] == SFX_CACHE_MAGIC && h[1] == SFX_CACHE_VER && h[2] == SFX_COUNT;
+    for (int i = 0; ok && i < SFX_COUNT; i++) {
+        ok = (int)h[3 + i] == (int)(k_sfx_secs[i] * RATE);   /* a changed length means a stale file */
+        total += h[3 + i] * sizeof(short);
+    }
+    if (!ok || size != total) { xfree(d); return 0; }
+    /* the sounds point into the file buffer, which stays for the whole run */
+    short *pcm = (short *)(d + hdr);
+    for (int i = 0; i < SFX_COUNT; i++) {
+        g_snd[i].pcm = pcm;
+        g_snd[i].len = h[3 + i];
+        pcm += g_snd[i].len;
+    }
+    return 1;
+}
+
+static void sfx_cache_save(void)
+{
+    int hdr = (3 + SFX_COUNT) * 4, total = hdr;
+    for (int i = 0; i < SFX_COUNT; i++) {
+        if (!g_snd[i].len) return;   /* a failed allocation: don't keep it */
+        total += g_snd[i].len * sizeof(short);
+    }
+    u8 *d = xmalloc(total);
+    if (!d) return;
+    u32 *h = (u32 *)d;
+    h[0] = SFX_CACHE_MAGIC;
+    h[1] = SFX_CACHE_VER;
+    h[2] = SFX_COUNT;
+    u8 *o = d + hdr;
+    for (int i = 0; i < SFX_COUNT; i++) {
+        h[3 + i] = g_snd[i].len;
+        memcpy(o, g_snd[i].pcm, g_snd[i].len * sizeof(short));
+        o += g_snd[i].len * sizeof(short);
+    }
+    char p[300];
+    sfx_cache_path(p, sizeof(p));
+    file_write_all(p, d, total);
+    xfree(d);
+}
+
 static int sfx_thread(SceSize args, void *argp)
 {
     (void)args; (void)argp;
@@ -99,14 +167,15 @@ static int sfx_thread(SceSize args, void *argp)
     /* Synthesis takes a noticeable moment on the PSP: do it here, below the
      * UI's priority, so it never delays start-up; then rise for low latency. */
     sceKernelChangeThreadPriority(0, 0x2A);   /* below the UI (0x20) and the loader (0x28) */
-    g_snd[SFX_MOVE] = synth(0.045f, SFX_MOVE);
-    g_snd[SFX_TAB] = synth(0.20f, SFX_TAB);
-    g_snd[SFX_LAUNCH] = synth(0.55f, SFX_LAUNCH);
-    g_snd[SFX_FAV] = synth(0.12f, SFX_FAV);
-    g_snd[SFX_OPEN] = synth(0.08f, SFX_OPEN);
-    g_snd[SFX_CLOSE] = synth(0.08f, SFX_CLOSE);
-    g_sfx_ready = 1;
-    boot_mark("sfx ready");
+    if (sfx_cache_load()) {
+        g_sfx_ready = 1;
+        boot_mark("sfx cached");
+    } else {
+        for (int i = 0; i < SFX_COUNT; i++) g_snd[i] = synth(k_sfx_secs[i], i);
+        g_sfx_ready = 1;
+        boot_mark("sfx synth");
+        sfx_cache_save();
+    }
     sceKernelChangeThreadPriority(0, 0x12);
 
     while (!g_quit) {
