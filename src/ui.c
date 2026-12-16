@@ -75,7 +75,7 @@ static struct {
     int   title_game;
     char  title_fit[256];
 
-    float tab_x, tab_w;
+    float tab_x, tab_w, tab_scroll;
     int   cat_n[CAT_COUNT]; /* games per console tab; empty ones are hidden */
     float letter_t;        /* letter-jump overlay timer */
     char  letter[4];
@@ -100,6 +100,12 @@ static struct {
     float style_t;         /* clock style name pill */
     int   was_online;
     float plug_t;          /* "charger connected" ripple */
+    float burn_x, burn_y;  /* clock screen drift against burn-in */
+
+    int   menu_open;       /* START menu */
+    float menu_t;
+    int   menu_sel;
+    int   menu_dirty;      /* the list must be rebuilt when it closes */
 
     int   detail_open;
     float detail_t;
@@ -180,6 +186,7 @@ static int cmp_games(const void *a, const void *b)
 
 static int in_category(const Game *g, int cat)
 {
+    if (g->hidden && !g_cfg.show_hidden) return 0;
     switch (cat) {
     case CAT_PSP:       return g->type == GAME_ISO || g->type == GAME_PSN;
     case CAT_PS1:       return g->type == GAME_PS1;
@@ -582,47 +589,75 @@ static void draw_battery_icon(float bx, float by, float a, int pct)
     draw_round_rect(bx + 3, by + 3, 15.f * clampf(pct / 100.f, 0.08f, 1.f), 5, 1.5f, col_alpha(fill, a));
 }
 
+/* Tabs live in a strip between the L and R pills that scrolls to keep the
+ * current one in view, so any number of consoles or collections fits next
+ * to the clock. Tabs near the strip's ends fade out. */
 static void draw_top_bar(void)
 {
     float a = ease_out_cubic(S.intro);
-    float x = 18;
-    x += draw_key_pill("L", x, 16, a) + 8;
-    float tab_target_x = 0, tab_target_w = 0;
 
-    /* shrink the tabs when every console is present so the clock still fits */
-    float size = 0.56f, gap = 11.f, total = 0;
-    for (int i = 0; i < CAT_COUNT; i++)
-        if (cat_visible(i))
-            total += text_width(i == g_cfg.category ? FONT_BOLD : FONT_REGULAR, size, k_cat_names[i]) + gap;
-    const float avail = 340.f;
-    if (total > avail) {
-        float k = fmaxf(avail / total, 0.8f);
-        size *= k;
-        gap *= k;
+    /* clock + battery first: the tab strip ends where they start */
+    ScePspDateTime now;
+    char clock[12] = "--:--";
+    if (sceRtcGetCurrentClockLocalTime(&now) >= 0) snprintf(clock, sizeof(clock), "%02d:%02d", now.hour, now.minute);
+    text_draw_shadow(FONT_BOLD, SCR_W - 18, 20, 0.6f, RGBA(255, 255, 255, (int)(240 * a)), SHADOW, TEXT_RIGHT, clock);
+    float status_x = SCR_W - 18 - text_width(FONT_BOLD, 0.6f, clock);
+    int pct = scePowerGetBatteryLifePercent();
+    if (pct >= 0) {
+        status_x -= 30;
+        draw_battery_icon(status_x, 11, a, pct);
     }
+
+    const float size = 0.56f, gap = 12.f, fade = 18.f;
+    float lw = draw_key_pill("L", 18, 16, a);
+    float rw = text_width(FONT_BOLD, 0.42f, "R") + 10;
+    float x0 = 18 + lw + 6, x1 = status_x - 12 - rw - 6;   /* the strip */
+
+    float total = 0, on_x = 0, on_w = 0;
+    for (int i = 0; i < CAT_COUNT; i++) {
+        if (!cat_visible(i)) continue;
+        float w = text_width(i == g_cfg.category ? FONT_BOLD : FONT_REGULAR, size, k_cat_names[i]);
+        if (i == g_cfg.category) { on_x = total; on_w = w; }
+        total += w + gap;
+    }
+    total -= gap;
+    float span = x1 - x0, target = 0;
+    if (total > span) {   /* keep the current tab clear of the faded ends */
+        target = clampf(on_x + on_w / 2 - span / 2, 0, total - span);
+        if (on_x - target < fade) target = fmaxf(0, on_x - fade);
+        if (on_x + on_w - target > span - fade) target = fminf(total - span, on_x + on_w - span + fade);
+    }
+    if (S.tab_w <= 0) S.tab_scroll = target;
+    S.tab_scroll = approach(S.tab_scroll, target, 12.f, 1.f / 60.f);
+
+    gfx_clip(x0, 0, span, 34);
+    float x = x0 - S.tab_scroll;
     for (int i = 0; i < CAT_COUNT; i++) {
         if (!cat_visible(i)) continue;
         int on = i == g_cfg.category;
         float w = text_width(on ? FONT_BOLD : FONT_REGULAR, size, k_cat_names[i]);
-        text_draw_shadow(on ? FONT_BOLD : FONT_REGULAR, x, 20, size,
-                         RGBA(255, 255, 255, (int)((on ? 255 : 150) * a)), SHADOW, TEXT_LEFT, k_cat_names[i]);
-        if (on) { tab_target_x = x; tab_target_w = w; }
+        /* fade only towards an end with more tabs past it */
+        float dist = 1e9f;
+        if (S.tab_scroll > 0.5f) dist = x - x0;
+        if (S.tab_scroll < total - span - 0.5f) dist = fminf(dist, x1 - (x + w));
+        float k = total > span ? clampf((dist + fade * 0.5f) / fade, 0, 1) : 1.f;
+        if (k > 0)
+            text_draw_shadow(on ? FONT_BOLD : FONT_REGULAR, x, 20, size,
+                             RGBA(255, 255, 255, (int)((on ? 255 : 150) * a * k)), SHADOW, TEXT_LEFT, k_cat_names[i]);
         x += w + gap;
     }
-    draw_key_pill("R", x - 4, 16, a);
-    if (S.tab_w <= 0) { S.tab_x = tab_target_x; S.tab_w = tab_target_w; }
-    S.tab_x = approach(S.tab_x, tab_target_x, 14.f, 1.f / 60.f);
-    S.tab_w = approach(S.tab_w, tab_target_w, 14.f, 1.f / 60.f);
+    float ux = x0 + on_x - S.tab_scroll;
+    if (S.tab_w <= 0) { S.tab_x = ux; S.tab_w = on_w; }
+    S.tab_x = approach(S.tab_x, ux, 14.f, 1.f / 60.f);
+    S.tab_w = approach(S.tab_w, on_w, 14.f, 1.f / 60.f);
     draw_round_rect(S.tab_x, 25, S.tab_w, 3, 1.5f, accent(a));
+    gfx_clip_reset();
 
-    /* clock + battery */
-    ScePspDateTime now;
-    char clock[8] = "--:--";
-    if (sceRtcGetCurrentClockLocalTime(&now) >= 0) snprintf(clock, sizeof(clock), "%02d:%02d", now.hour, now.minute);
-    text_draw_shadow(FONT_BOLD, SCR_W - 18, 20, 0.6f, RGBA(255, 255, 255, (int)(240 * a)), SHADOW, TEXT_RIGHT, clock);
-    float cw = text_width(FONT_BOLD, 0.6f, clock);
-    int pct = scePowerGetBatteryLifePercent();
-    if (pct >= 0) draw_battery_icon(SCR_W - 18 - cw - 30, 11, a, pct);
+    /* small chevrons say there is more on either side */
+    u32 more = RGBA(255, 255, 255, (int)(140 * a));
+    if (S.tab_scroll > 1) draw_triangle(x0 - 1, 16, x0 + 3, 12.5f, x0 + 3, 19.5f, more);
+    if (S.tab_scroll < total - span - 1) draw_triangle(x1 + 1, 16, x1 - 3, 12.5f, x1 - 3, 19.5f, more);
+    draw_key_pill("R", x1 + 6, 16, a);
 }
 
 static void draw_bottom_bar(void)
@@ -642,8 +677,8 @@ static void draw_bottom_bar(void)
     if (S.detail_open) return;
     draw_button(BTN_SQUARE, x, cy, a);
     x = text_draw_shadow(FONT_REGULAR, x + 11, cy + 4, 0.52f, tc, SHADOW, TEXT_LEFT, k_sort_names[g_cfg.sort_mode]) + 13;
-    x += draw_key_pill("SELECT", x - 6, cy, a) + 2;
-    text_draw_shadow(FONT_REGULAR, x, cy + 4, 0.52f, tc, SHADOW, TEXT_LEFT, k_bg_names[g_cfg.bg_mode]);
+    x += draw_key_pill("START", x - 6, cy, a) + 2;
+    text_draw_shadow(FONT_REGULAR, x, cy + 4, 0.52f, tc, SHADOW, TEXT_LEFT, "Opciones");
 
     if (S.count) {
         snprintf(buf, sizeof(buf), "%d / %d", S.sel + 1, S.count);
@@ -804,6 +839,194 @@ static void draw_detail(void)
     if (det[0]) text_draw_fit(FONT_REGULAR, ix, sy + 36, 0.48f, dim, 0, TEXT_LEFT, sw, det);
 }
 
+/* ------------------------------------------------------------ START menu */
+
+static int repeat(Repeat *r, int down, float dt);
+
+enum { MI_FAV, MI_CPU, MI_HIDE, MI_BG, MI_SORT, MI_SOUNDS, MI_MUSIC, MI_SHOW_HIDDEN, MI_CLOCK, MI_COUNT };
+#define MI_FIRST_GLOBAL MI_BG
+static const char *k_menu_labels[MI_COUNT] = {
+    "Favorito", "Velocidad CPU", "Ocultar juego",
+    "Fondo", "Orden", "Sonidos", "Música", "Mostrar ocultos", "Reloj con tapa cerrada",
+};
+static const char *k_cpu_names[CPU_COUNT] = { "Auto", "222 MHz", "266 MHz", "333 MHz" };
+
+/* Free space, measured in a thread: the first query of a big card can take
+ * a moment. In tenths of a GB, -1 while unknown, -2 when absent. */
+static volatile int g_free_ef = -1, g_free_ms = -1;
+
+static int free_tenths_gb(const char *dev)
+{
+    struct { u32 max_clusters, free_clusters, max_sectors, sector_size, sectors_per_cluster; } info;
+    void *arg = &info;
+    memset(&info, 0, sizeof(info));
+    if (sceIoDevctl(dev, 0x02425818, &arg, sizeof(arg), NULL, 0) < 0) return -2;
+    u64 bytes = (u64)info.free_clusters * info.sectors_per_cluster * info.sector_size;
+    return (int)(bytes / 107374182ull);   /* 0.1 GB */
+}
+
+static int free_space_thread(SceSize args, void *argp)
+{
+    (void)args; (void)argp;
+    g_free_ef = free_tenths_gb("ef0:");
+    g_free_ms = free_tenths_gb("ms0:");
+    sceKernelExitDeleteThread(0);
+    return 0;
+}
+
+static void free_space_refresh(void)
+{
+    SceUID th = sceKernelCreateThread("orbit_free", free_space_thread, 0x30, 0x1000, PSP_THREAD_ATTR_USER, NULL);
+    if (th >= 0) sceKernelStartThread(th, 0, NULL);
+}
+
+static int menu_item_enabled(int i)
+{
+    return i >= MI_FIRST_GLOBAL || focused() != NULL;
+}
+
+static void menu_value(int i, char *out, int cap)
+{
+    Game *g = focused();
+    switch (i) {
+    case MI_FAV:         snprintf(out, cap, "%s", g && g->favorite ? "Sí" : "No"); break;
+    case MI_CPU:         snprintf(out, cap, "%s", k_cpu_names[g ? g->cpu % CPU_COUNT : 0]); break;
+    case MI_HIDE:        snprintf(out, cap, "%s", g && g->hidden ? "Sí" : "No"); break;
+    case MI_BG:          snprintf(out, cap, "%s", k_bg_names[g_cfg.bg_mode % 3]); break;
+    case MI_SORT:        snprintf(out, cap, "%s", k_sort_names[g_cfg.sort_mode & 1]); break;
+    case MI_SOUNDS:      snprintf(out, cap, "%s", g_cfg.sounds ? "Sí" : "No"); break;
+    case MI_MUSIC:       snprintf(out, cap, "%s", g_cfg.music ? "Sí" : "No"); break;
+    case MI_SHOW_HIDDEN: snprintf(out, cap, "%s", g_cfg.show_hidden ? "Sí" : "No"); break;
+    case MI_CLOCK:       snprintf(out, cap, "%s", k_clock_names[g_cfg.clock_style & 3]); break;
+    default:             out[0] = 0; break;
+    }
+}
+
+static void menu_open(void)
+{
+    S.menu_open = 1;
+    S.menu_dirty = 0;
+    if (!menu_item_enabled(S.menu_sel)) S.menu_sel = MI_FIRST_GLOBAL;
+    g_free_ef = g_free_ms = -1;
+    free_space_refresh();
+    audio_sfx(SFX_OPEN);
+}
+
+static void menu_close(void)
+{
+    S.menu_open = 0;
+    audio_sfx(SFX_CLOSE);
+    if (!S.menu_dirty) return;
+    Game *g = focused();
+    int keep = g ? S.order[S.sel] : -1;
+    view_build(keep);
+    if (g && g->hidden && !g_cfg.show_hidden) toast("Juego oculto: Mostrar ocultos lo devuelve");
+}
+
+static void menu_change(int i, int d)
+{
+    Game *g = focused();
+    if (!menu_item_enabled(i)) return;
+    switch (i) {
+    case MI_FAV:
+        g->favorite ^= 1;
+        meta_save();
+        if (g_cfg.category == CAT_FAVORITES) S.menu_dirty = 1;
+        audio_sfx(SFX_FAV);
+        return;
+    case MI_CPU:
+        g->cpu = (u8)((g->cpu + d + CPU_COUNT) % CPU_COUNT);
+        meta_save();
+        break;
+    case MI_HIDE:
+        g->hidden ^= 1;
+        meta_save();
+        S.menu_dirty = 1;
+        break;
+    case MI_BG:          g_cfg.bg_mode = (g_cfg.bg_mode + d + 3) % 3; break;
+    case MI_SORT:        g_cfg.sort_mode ^= 1; S.menu_dirty = 1; break;
+    case MI_SOUNDS:      g_cfg.sounds ^= 1; break;
+    case MI_MUSIC:       g_cfg.music ^= 1; break;
+    case MI_SHOW_HIDDEN: g_cfg.show_hidden ^= 1; S.menu_dirty = 1; break;
+    case MI_CLOCK:       g_cfg.clock_style = (g_cfg.clock_style + d + 4) & 3; clockface_reset(); break;
+    }
+    if (i >= MI_FIRST_GLOBAL) {
+        audio_set_enabled(g_cfg.sounds, g_cfg.music);
+        config_save();
+    }
+    audio_sfx(SFX_MOVE);
+}
+
+static void menu_input(u32 pressed, u32 b, float dt)
+{
+    int dir = 0;
+    if (repeat(&S.rep_u, b & PSP_CTRL_UP, dt)) dir = -1;
+    if (repeat(&S.rep_d, b & PSP_CTRL_DOWN, dt)) dir = 1;
+    if (dir) {
+        int i = S.menu_sel;
+        do i = (i + dir + MI_COUNT) % MI_COUNT; while (!menu_item_enabled(i));
+        if (i != S.menu_sel) { S.menu_sel = i; audio_sfx(SFX_MOVE); }
+    }
+    if (pressed & (PSP_CTRL_RIGHT | PSP_CTRL_CROSS)) menu_change(S.menu_sel, 1);
+    if (pressed & PSP_CTRL_LEFT) menu_change(S.menu_sel, -1);
+    if (pressed & (PSP_CTRL_CIRCLE | PSP_CTRL_START)) menu_close();
+}
+
+static void free_label(char *out, int cap, const char *name, int tenths)
+{
+    if (tenths == -1) snprintf(out, cap, "%s  \xC2\xB7  ...", name);
+    else snprintf(out, cap, "%s  \xC2\xB7  %d,%d GB libres", name, tenths / 10, tenths % 10);
+}
+
+static void draw_menu(void)
+{
+    if (S.menu_t <= 0.f) return;
+    float e = ease_out_cubic(S.menu_t), a = e;
+    draw_rect(0, 0, SCR_W, SCR_H, RGBA(0, 0, 0, (int)(120 * e)));
+
+    const float pw = 228, row = 15.f;
+    float px = SCR_W - pw - 10 + (1.f - e) * 40.f, py = 32, ph = 230;
+    draw_glow(px, py + 6, pw, ph, 16, RGBA(0, 0, 0, (int)(160 * a)));
+    draw_round_rect(px, py, pw, ph, 14, RGBA(14, 14, 22, (int)(240 * a)));
+    draw_ring(px, py, pw, ph, 14, 0, accent(0.45f * a));
+    u32 white = RGBA(255, 255, 255, (int)(240 * a)), dim = RGBA(255, 255, 255, (int)(120 * a));
+
+    Game *g = focused();
+    float y = py + 20, lx = px + 14, rx = px + pw - 14;
+    text_draw_fit(FONT_BOLD, lx, y, 0.5f, accent(a), 0, TEXT_LEFT, pw - 28, g ? g->title : "Ningún juego");
+    y += 8;
+    for (int i = 0; i < MI_COUNT; i++) {
+        if (i == MI_FIRST_GLOBAL) {
+            y += 6;
+            draw_rect(lx, y, pw - 28, 1, RGBA(255, 255, 255, (int)(28 * a)));
+            y += 14;
+            text_draw(FONT_BOLD, lx, y, 0.5f, accent(a), TEXT_LEFT, "Orbit");
+            y += 6;
+        }
+        int on = i == S.menu_sel, en = menu_item_enabled(i);
+        if (on) draw_round_rect(px + 6, y + 1, pw - 12, row, 7, RGBA(255, 255, 255, (int)(24 * a)));
+        u32 c = !en ? RGBA(255, 255, 255, (int)(60 * a)) : on ? white : RGBA(255, 255, 255, (int)(185 * a));
+        text_draw(on ? FONT_BOLD : FONT_REGULAR, lx, y + 12, 0.5f, c, TEXT_LEFT, k_menu_labels[i]);
+        char val[32], shown[40];
+        menu_value(i, val, sizeof(val));
+        if (on && en) snprintf(shown, sizeof(shown), "\xE2\x80\xB9 %s \xE2\x80\xBA", val);
+        else snprintf(shown, sizeof(shown), "%s", val);
+        text_draw(FONT_REGULAR, rx, y + 12, 0.5f, on && en ? accent(a) : c, TEXT_RIGHT, shown);
+        y += row;
+    }
+
+    /* storage */
+    char buf[64];
+    y = py + ph - 24;
+    draw_rect(lx, y - 9, pw - 28, 1, RGBA(255, 255, 255, (int)(28 * a)));
+    free_label(buf, sizeof(buf), "Interna", g_free_ef);
+    if (g_free_ef != -2) text_draw(FONT_REGULAR, lx, y + 3, 0.46f, dim, TEXT_LEFT, buf);
+    if (g_free_ms != -2) {
+        free_label(buf, sizeof(buf), "M2", g_free_ms);
+        text_draw(FONT_REGULAR, lx, y + 16, 0.46f, dim, TEXT_LEFT, buf);
+    }
+}
+
 /* ------------------------------------------------- closed-slider clock */
 
 #define ORB_TILT -0.10f
@@ -856,6 +1079,39 @@ static void set_cpu(int mhz)
     else scePowerSetClockFrequency(133, 133, 66);
 }
 
+#define LOW_BATTERY 15
+
+/* Battery low and not charging: the clock turns red. */
+static int battery_low(void)
+{
+    int pct = scePowerGetBatteryLifePercent();
+    return pct >= 0 && pct <= LOW_BATTERY && !scePowerIsPowerOnline();
+}
+
+/* The last game played, small, at the top of the clock screen. */
+static void draw_last_game(float cx, float y, float a)
+{
+    const Game *last = NULL;
+    for (int i = 0; i < g_games.count; i++) {
+        const Game *g = &g_games.items[i];
+        if (g->last_played && (!last || g->last_played > last->last_played)) last = g;
+    }
+    if (!last || a <= 0) return;
+    char ago[32], line[200];
+    rel_time((s64)time(NULL) - (s64)last->last_played, ago, sizeof(ago));
+    char title[128];
+    text_fit(FONT_REGULAR, 0.52f, 250, last->title, title, sizeof(title));
+    snprintf(line, sizeof(line), "%s  \xC2\xB7  %s", title, ago);
+    int icon = last->icon_state == ICON_READY && last->icon;
+    float iw = icon ? 30 : 0, tw = text_width(FONT_REGULAR, 0.52f, line);
+    float x = cx - (tw + (icon ? iw + 8 : 0)) / 2;
+    if (icon) {
+        draw_tex(last->icon, x, y - 8.5f, iw, iw * last->icon->h / (float)last->icon->w, RGBA(255, 255, 255, (int)(220 * a)));
+        x += iw + 8;
+    }
+    text_draw_shadow(FONT_REGULAR, x, y + 4, 0.52f, RGBA(255, 255, 255, (int)(170 * a)), SHADOW, TEXT_LEFT, line);
+}
+
 static void draw_power_row(float cx, float y)
 {
     int pct = scePowerGetBatteryLifePercent();
@@ -864,12 +1120,13 @@ static void draw_power_row(float cx, float y)
     char buf[48];
     if (charging) snprintf(buf, sizeof(buf), "Cargando  \xC2\xB7  %d %%", pct);
     else if (online && pct >= 99) snprintf(buf, sizeof(buf), "Carga completa");
+    else if (pct <= LOW_BATTERY) snprintf(buf, sizeof(buf), "Batería baja  \xC2\xB7  %d %%", pct);
     else snprintf(buf, sizeof(buf), "%d %%", pct);
     float tw = text_width(FONT_REGULAR, 0.55f, buf);
     float x0 = cx - (tw + 29) / 2;
     draw_battery_icon(x0, y, 0.8f, pct);
-    text_draw_shadow(FONT_REGULAR, x0 + 29, y + 9.5f, 0.55f,
-                     online ? RGBA(170, 240, 190, 220) : RGBA(255, 255, 255, 170), SHADOW, TEXT_LEFT, buf);
+    u32 tc = online ? RGBA(170, 240, 190, 220) : pct <= LOW_BATTERY ? RGBA(255, 130, 115, 230) : RGBA(255, 255, 255, 170);
+    text_draw_shadow(FONT_REGULAR, x0 + 29, y + 9.5f, 0.55f, tc, SHADOW, TEXT_LEFT, buf);
 
     if (S.plug_t > 0) {   /* ripple when the charger is plugged in */
         float k = 1.f - S.plug_t, r = 10 + 46 * ease_out_cubic(k);
@@ -900,8 +1157,15 @@ static void draw_sleep_screen(void)
     int ok = sceRtcGetCurrentClockLocalTime(&now) >= 0;
     float sec = now.second + now.microsecond / 1e6f;
     int style = g_cfg.clock_style & 3;
-    const float cx = SCR_W / 2;
+    /* drift a few pixels every minute so nothing sits on the same pixels for hours */
+    if (ok) {
+        float m = now.hour * 60 + now.minute;
+        S.burn_x = approach(S.burn_x, 9.f * sinf(m * 0.77f), 0.8f, 1.f / 60.f);
+        S.burn_y = approach(S.burn_y, 5.f * sinf(m * 1.31f + 1.f), 0.8f, 1.f / 60.f);
+    }
+    const float cx = SCR_W / 2 + S.burn_x, oy = S.burn_y;
     float colon = 0.5f + 0.5f * cosf(6.2831853f * sec);
+    int low = battery_low();
 
     /* backdrop: the focused game's colours, very dark (pure black for minimal) */
     if (style == 3) {
@@ -922,10 +1186,10 @@ static void draw_sleep_screen(void)
     }
 
     float date_y = 190, date_size = 0.74f;
-    u32 white = RGBA(255, 255, 255, 255);
+    u32 white = low ? RGBA(255, 120, 105, 255) : RGBA(255, 255, 255, 255);
     if (ok) switch (style) {
     case 0: {
-        const float cy = 104, h = 96;
+        const float cy = 104 + oy, h = 96;
         float rx = clockface_width(h) / 2 + 40, ry = 30;
         float moon = -1.5707963f + 6.2831853f * sec / 60.f;   /* one lap per minute */
         draw_orbit(cx, cy + 6, rx, ry, moon, 0);
@@ -934,15 +1198,16 @@ static void draw_sleep_screen(void)
         break;
     }
     case 1:
-        clockface_draw_analog(cx, 100, 78, now.hour, now.minute, sec, white, accent(1));
+        clockface_draw_analog(cx, 100 + oy, 78, now.hour, now.minute, sec, white, low ? white : accent(1));
         date_y = 202;
         break;
     case 2:
-        clockface_draw_flip(cx, 102, 98, RGBA(30, 30, 42, 245), RGBA(245, 245, 250, 255), accent(1), colon);
+        clockface_draw_flip(cx, 102 + oy, 98, RGBA(30, 30, 42, 245), low ? white : RGBA(245, 245, 250, 255),
+                            low ? white : accent(1), colon);
         date_y = 182;
         break;
     default:
-        clockface_draw_minimal(cx, 112, 62, RGBA(235, 235, 242, 235), colon);
+        clockface_draw_minimal(cx, 112 + oy, 62, low ? white : RGBA(235, 235, 242, 235), colon);
         date_y = 170;
         date_size = 0.6f;
         break;
@@ -953,10 +1218,11 @@ static void draw_sleep_screen(void)
         int wd = sceRtcGetDayOfWeek(now.year, now.month, now.day);
         snprintf(buf, sizeof(buf), "%s, %d de %s", k_days[(wd % 7 + 7) % 7], now.day,
                  k_months[(now.month + 11) % 12]);
-        text_draw_shadow(FONT_REGULAR, cx, date_y, date_size, RGBA(255, 255, 255, style == 3 ? 150 : 215), SHADOW,
+        text_draw_shadow(FONT_REGULAR, cx, date_y + oy, date_size, RGBA(255, 255, 255, style == 3 ? 150 : 215), SHADOW,
                          TEXT_CENTER, buf);
     }
-    draw_power_row(cx, 222);
+    draw_power_row(cx, 222 + oy);
+    draw_last_game(cx, 30 + oy, clampf(1.f - S.style_t / 0.3f, 0, 1) * (style == 3 ? 0.7f : 1.f));
 
     if (S.style_t > 0) {   /* style name after L/R */
         float a = clampf(S.style_t / 0.3f, 0, 1);
@@ -1095,6 +1361,13 @@ static void handle_input(float dt)
     Game *g = focused();
     int keep = g ? S.order[S.sel] : -1;
 
+    if (S.menu_open) { menu_input(pressed, b, dt); return; }
+    if (pressed & PSP_CTRL_START) {
+        if (S.detail_open) { S.detail_open = 0; loader_request_detail(-1); }
+        menu_open();
+        return;
+    }
+
     if (S.detail_open) {
         if (repeat(&S.rep_l, (b & PSP_CTRL_LEFT) || (int)pad.Lx - 128 < -70, dt)) { move_to(S.sel - 1); detail_request(); }
         if (repeat(&S.rep_r, (b & PSP_CTRL_RIGHT) || (int)pad.Lx - 128 > 70, dt)) { move_to(S.sel + 1); detail_request(); }
@@ -1109,7 +1382,7 @@ static void handle_input(float dt)
             toast(g->favorite ? "Añadido a favoritos" : "Quitado de favoritos");
             meta_save();
         }
-        if ((pressed & (PSP_CTRL_CROSS | PSP_CTRL_START)) && g) {
+        if ((pressed & PSP_CTRL_CROSS) && g) {
             S.launching = 1;
             S.launch_t = 0;
             audio_sfx(SFX_LAUNCH);
@@ -1164,7 +1437,7 @@ static void handle_input(float dt)
         meta_save();
         if (g_cfg.category == CAT_FAVORITES) view_build(keep);
     }
-    if ((pressed & (PSP_CTRL_CROSS | PSP_CTRL_START)) && g) {
+    if ((pressed & PSP_CTRL_CROSS) && g) {
         S.launching = 1;
         S.launch_t = 0;
         audio_sfx(SFX_LAUNCH);
@@ -1253,8 +1526,10 @@ static void do_launch(void)
     str_copy(g_cfg.last_path, g->path, sizeof(g_cfg.last_path));
     meta_save();
     config_save();
+    cpu_request(g->cpu);
 
     int r = launch_game(g);
+    cpu_request(CPU_AUTO);   /* only reached on failure: drop the request */
     /* only reached on failure */
     char msg[96];
     if (r == LAUNCH_ERR_NO_CFW || !launch_cfw_available())
@@ -1297,6 +1572,7 @@ static void update(float dt)
     update_sleep(dt);
 
     S.detail_t = clampf(S.detail_t + (S.detail_open ? dt : -dt) / 0.22f, 0, 1);
+    S.menu_t = clampf(S.menu_t + (S.menu_open ? dt : -dt) / 0.2f, 0, 1);
     DetailResult dr;
     if (loader_take_detail(&dr)) {
         if (S.detail_open && dr.game == S.detail_game) {
@@ -1396,6 +1672,7 @@ void ui_run(volatile int *exit_requested)
             draw_top_bar();
             draw_detail();
             draw_bottom_bar();
+            draw_menu();
             draw_overlays();
             if (S.sleep > 0) draw_rect(0, 0, SCR_W, SCR_H, RGBA(0, 0, 0, (int)(255 * S.sleep * 2)));
         } else {

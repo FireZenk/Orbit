@@ -19,6 +19,9 @@ static inline int game_is_rom(int type) { return type >= GAME_GB && type <= GAME
 
 typedef enum { STORE_MS0 = 0, STORE_EF0 = 1 } GameStore;
 
+/* Per-game CPU clock, applied by orbitboot.prx when the game starts. */
+enum { CPU_AUTO = 0, CPU_222, CPU_266, CPU_333, CPU_COUNT };
+
 typedef enum { ASSET_ICON0 = 0, ASSET_PIC1 = 1, ASSET_PIC0 = 2, ASSET_SND0 = 3 } GameAsset;
 
 /* Loader <-> main thread handshake for the icon texture. */
@@ -32,7 +35,8 @@ typedef struct Game {
     u8    type;
     u8    store;
     u8    favorite;
-    u8    pad;
+    u8    hidden;           /* left out of every tab unless shown      */
+    u8    cpu;              /* CPU_AUTO, CPU_222, CPU_266 or CPU_333   */
     u32   last_played;      /* unix time, 0 = never                    */
     u32   file_size;
     u32   file_mtime;       /* packed date, used for the scan cache    */

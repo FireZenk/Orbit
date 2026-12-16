@@ -7,7 +7,8 @@
  *
  * In games (game.txt / pops.txt) it hooks the kernel's exit-to-XMB call so
  * quitting a game boots Orbit directly, skipping one full XMB start-up.
- * Holding L while choosing "exit" goes to the XMB instead.
+ * Holding L while choosing "exit" goes to the XMB instead. It also applies the
+ * per-game CPU speed chosen in Orbit's START menu (cpu.txt).
  *
  * Every time the XMB starts (power-on with the CFW, quitting a game, leaving
  * Orbit with HOME...) this plugin boots Orbit's EBOOT, so games return to
@@ -156,47 +157,13 @@ static const struct { const char *lib; u32 nid; const char *name; } k_exits[] = 
 static u32 g_tramp[N_EXITS][5];
 static int g_hooked[N_EXITS];
 
-/* diagnostics for exit.log: what got hooked and what happened on exit */
-static char g_diag[512];
-static unsigned g_dlen;
-
-static void dput(const char *s)
-{
-    while (*s && g_dlen < sizeof(g_diag) - 1) g_diag[g_dlen++] = *s++;
-}
-
-static void dhex(u32 v)
-{
-    char b[11] = "0x";
-    for (int i = 0; i < 8; i++) b[2 + i] = "0123456789abcdef"[(v >> (28 - 4 * i)) & 15];
-    b[10] = 0;
-    dput(b);
-}
-
-static void diag_write(void)
-{
-    for (unsigned i = 0; i < sizeof(k_dirs) / sizeof(k_dirs[0]); i++) {
-        if (!exists(k_dirs[i])) continue;
-        static char path[64];
-        k_join(path, k_dirs[i], "/exit.log");
-        SceUID fd = sceIoOpen(path, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
-        if (fd < 0) continue;
-        sceIoWrite(fd, g_diag, g_dlen);
-        sceIoClose(fd);
-        return;
-    }
-}
-
 static int go_orbit(int which)
 {
-    dput("hook ");
-    dput(k_exits[which].name);
-    dput("\n");
-
+    (void)which;
     SceCtrlData pad;
     k_zero(&pad, sizeof(pad));
     sceCtrlPeekBufferPositive(&pad, 1);
-    if (pad.Buttons & PSP_CTRL_LTRIGGER) { dput("L held: XMB\n"); diag_write(); return 0; }
+    if (pad.Buttons & PSP_CTRL_LTRIGGER) return 0;   /* L held: XMB */
 
     for (unsigned i = 0; i < sizeof(k_dirs) / sizeof(k_dirs[0]); i++) {
         static char eboot[64], flag[64];
@@ -204,17 +171,13 @@ static int go_orbit(int which)
         if (!exists(eboot)) continue;
         /* Orbit itself quitting with HOME asked for the XMB */
         k_join(flag, k_dirs[i], "/xmb.flag");
-        if (exists(flag)) { dput("xmb.flag: XMB\n"); diag_write(); return 0; }
+        if (exists(flag)) return 0;
 
         static char tpath[64];
         k_join(tpath, k_dirs[i], "/boot_vsh.txt");
         g_tlen = 0;
         tmark("game_exit");
         tlog_write(tpath);
-        dput("loadexec ");
-        dput(eboot);
-        dput("\n");
-        diag_write();
 
         static struct SceKernelLoadExecVSHParam lp;
         k_zero(&lp, sizeof(lp));
@@ -222,16 +185,9 @@ static int go_orbit(int which)
         lp.args = k_strlen(eboot) + 1;
         lp.argp = eboot;
         lp.key = "game";
-        int r = sctrlKernelLoadExecVSHWithApitype(i == 0 ? APITYPE_EF2 : APITYPE_MS2, eboot, &lp);
-        /* only reached if that failed: fall back to the XMB */
-        dput("loadexec failed ");
-        dhex((u32)r);
-        dput("\n");
-        diag_write();
-        return 0;
+        sctrlKernelLoadExecVSHWithApitype(i == 0 ? APITYPE_EF2 : APITYPE_MS2, eboot, &lp);
+        return 0;   /* only reached if that failed: fall back to the XMB */
     }
-    dput("no Orbit EBOOT\n");
-    diag_write();
     return 0;
 }
 
@@ -255,40 +211,158 @@ static void hijack(int i, u32 addr)
     g_hooked[i] = 1;
 }
 
-static void install_exit_hooks(int mode)
+static void install_exit_hooks(void)
 {
-    dput("mode ");
-    dhex((u32)mode);
-    dput("\n");
     for (unsigned i = 0; i < N_EXITS; i++) {
         u32 fn = sctrlHENFindFunction("sceLoadExec", k_exits[i].lib, k_exits[i].nid);
-        dput(k_exits[i].name);
-        dput(" fn=");
-        dhex(fn);
-        if (!fn) { dput(" missing\n"); continue; }
+        if (!fn) continue;
         /* the first two instructions are copied, so they must not be branches */
         int ok = 1;
         for (int j = 0; j < 2; j++) {
-            u32 ins = _lw(fn + j * 4), op = ins >> 26;
-            dput(" ");
-            dhex(ins);
+            u32 op = _lw(fn + j * 4) >> 26;
             if (op == 0x02 || op == 0x03 || (op >= 0x04 && op <= 0x07) || op == 0x01) ok = 0;
         }
         if (ok) hijack(i, fn);
-        dput(ok ? " hooked\n" : " skipped\n");
     }
     sceKernelDcacheWritebackAll();
     sceKernelIcacheInvalidateAll();
 }
 
-/* the storage may not be mounted yet while the game boots */
-static int diag_thread(SceSize args, void *argp)
+/* ------------------------------------------------- game mode: CPU clock */
+
+/* Orbit writes cpu.txt ("333") next to its EBOOT just before launching a
+ * game the user gave its own CPU speed. Set the clock once the storage is
+ * up, then turn the game's own clock calls into no-ops so it stays, the way
+ * the CFWs apply their global CPU setting. */
+static const u32 k_power_nids[] = {
+    0x737486F2,   /* scePowerSetClockFrequency */
+    0x545A7F3C,
+    0xB8D7B3FB,   /* scePowerSetBusClockFrequency */
+    0x843FBF43,   /* scePowerSetCpuClockFrequency */
+    0xEBD177D6,
+    0xA4E93389,
+    0x469989AD,
+};
+
+/* cpu.log: what was asked for and the clock read back right after and 10 s
+ * into the game (it must not have moved: the game's own calls are no-ops). */
+static char g_clog[320];
+static unsigned g_clen;
+
+static void cput(const char *s)
+{
+    while (*s && g_clen < sizeof(g_clog) - 1) g_clog[g_clen++] = *s++;
+}
+
+static void cnum(int v)
+{
+    char b[12];
+    int n = 0;
+    if (v < 0) { cput("-"); v = -v; }
+    do { b[n++] = '0' + v % 10; v /= 10; } while (v && n < 11);
+    while (n) { char c[2] = { b[--n], 0 }; cput(c); }
+}
+
+static void clock_now(const char *label)
+{
+    int (*get_cpu)(void) = (void *)sctrlHENFindFunction("scePower_Service", "scePower", 0xFDB5BFE9);
+    int (*get_bus)(void) = (void *)sctrlHENFindFunction("scePower_Service", "scePower", 0xBD681969);
+    cput(label);
+    cput(": CPU ");
+    cnum(get_cpu ? get_cpu() : -1);
+    cput(" MHz, bus ");
+    cnum(get_bus ? get_bus() : -1);
+    cput(" MHz\n");
+}
+
+static void clog_write(const char *dir)
+{
+    static char path[64];
+    k_join(path, dir, "/cpu.log");
+    SceUID fd = sceIoOpen(path, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    if (fd < 0) return;
+    sceIoWrite(fd, g_clog, g_clen);
+    sceIoClose(fd);
+}
+
+static void set_speed(int cpu, int bus)
+{
+    int (*set_clock)(int, int, int) = (void *)sctrlHENFindFunction("scePower_Service", "scePower", k_power_nids[0]);
+    clock_now("antes");
+    if (!set_clock) { cput("scePowerSetClockFrequency no encontrada\n"); return; }
+    cput("cambio: ");
+    cnum(set_clock(cpu, cpu, bus));
+    cput("\n");
+    /* measured on a PSP Go after boot: the CPU follows but the bus stays at
+     * 111 MHz, so ask for the bus on its own too */
+    int (*get_bus)(void) = (void *)sctrlHENFindFunction("scePower_Service", "scePower", 0xBD681969);
+    int (*set_bus)(int) = (void *)sctrlHENFindFunction("scePower_Service", "scePower", 0xB8D7B3FB);
+    if (get_bus && set_bus && get_bus() != bus) {
+        cput("bus: ");
+        cnum(set_bus(bus));
+        cput("\n");
+    }
+    for (unsigned i = 0; i < sizeof(k_power_nids) / sizeof(k_power_nids[0]); i++) {
+        u32 fn = sctrlHENFindFunction("scePower_Service", "scePower", k_power_nids[i]);
+        if (!fn) continue;
+        _sw(0x03E00008, fn);       /* jr $ra       */
+        _sw(0x00001021, fn + 4);   /* move $v0, $0 */
+    }
+    sceKernelDcacheWritebackAll();
+    sceKernelIcacheInvalidateAll();
+}
+
+/* The game's boot sets the clock back to 222 MHz through the kernel, after
+ * the storage is up: wait for the system to report it has finished booting
+ * (status 0x20000), as ARK-4 does before applying its own CPU setting.
+ * Returns the milliseconds waited, or -1 if it never said so. */
+static int wait_system_booted(void)
+{
+    int (*status)(void) = (void *)sctrlHENFindFunction("sceSystemMemoryManager", "SysMemForKernel", 0x452E3696);
+    if (!status) return -1;
+    for (int ms = 0; ms < 30000; ms += 50) {
+        if (status() == 0x20000) return ms;
+        sceKernelDelayThread(50000);
+    }
+    return -1;
+}
+
+static int cpu_thread(SceSize args, void *argp)
 {
     (void)args; (void)argp;
-    for (int t = 0; t < 100; t++) {
-        if (exists(k_dirs[0]) || exists(k_dirs[1])) { diag_write(); break; }
+    for (int t = 0; t < 100; t++) {   /* the storage may not be mounted yet */
+        for (unsigned i = 0; i < sizeof(k_dirs) / sizeof(k_dirs[0]); i++) {
+            if (!exists(k_dirs[i])) continue;
+            static char path[64];
+            k_join(path, k_dirs[i], "/cpu.txt");
+            char b[8];
+            k_zero(b, sizeof(b));
+            SceUID fd = sceIoOpen(path, PSP_O_RDONLY, 0);
+            if (fd < 0) goto done;   /* no request: the CFW's setting applies */
+            sceIoRead(fd, b, sizeof(b) - 1);
+            sceIoClose(fd);
+            sceIoRemove(path);       /* one launch only */
+            int mhz = 0;
+            for (char *c = b; *c >= '0' && *c <= '9'; c++) mhz = mhz * 10 + (*c - '0');
+            cput("pedido: ");
+            cnum(mhz);
+            cput(" MHz\n");
+            if (mhz != 222 && mhz != 266 && mhz != 333) goto done;
+            int waited = wait_system_booted();
+            cput("sistema arrancado tras ");
+            cnum(waited);
+            cput(" ms\n");
+            set_speed(mhz, mhz / 2);
+            clock_now("despues");
+            clog_write(k_dirs[i]);
+            sceKernelDelayThread(10 * 1000 * 1000);
+            clock_now("a los 10 s");
+            clog_write(k_dirs[i]);
+            goto done;
+        }
         sceKernelDelayThread(100000);
     }
+done:
     sceKernelExitDeleteThread(0);
     return 0;
 }
@@ -298,8 +372,8 @@ int module_start(SceSize args, void *argp)
     (void)args; (void)argp;
     int mode = sceKernelInitKeyConfig();
     if (mode == PSP_INIT_KEYCONFIG_GAME || mode == PSP_INIT_KEYCONFIG_POPS) {
-        install_exit_hooks(mode);
-        SceUID th = sceKernelCreateThread("orbit_diag", diag_thread, 0x30, 0x1000, 0, NULL);
+        install_exit_hooks();
+        SceUID th = sceKernelCreateThread("orbit_cpu", cpu_thread, 0x30, 0x1000, 0, NULL);
         if (th >= 0) sceKernelStartThread(th, 0, NULL);
         return 0;
     }

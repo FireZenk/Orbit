@@ -1,6 +1,7 @@
 #include "config.h"
 #include "util.h"
 
+#include <pspiofilemgr.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -47,6 +48,7 @@ void config_load(void)
         else if (!strcmp(k, "clock")) g_cfg.clock_style = atoi(v) & 3;
         else if (!strcmp(k, "sounds")) g_cfg.sounds = atoi(v) != 0;
         else if (!strcmp(k, "music")) g_cfg.music = atoi(v) != 0;
+        else if (!strcmp(k, "hidden")) g_cfg.show_hidden = atoi(v) != 0;
         else if (!strcmp(k, "last")) str_copy(g_cfg.last_path, v, sizeof(g_cfg.last_path));
         else if (!strcmp(k, "core_gb")) str_copy(g_cfg.core_gb, v, sizeof(g_cfg.core_gb));
         else if (!strcmp(k, "core_gba")) str_copy(g_cfg.core_gba, v, sizeof(g_cfg.core_gba));
@@ -59,16 +61,17 @@ void config_save(void)
     char p[300], buf[1024];
     path_in_dir(p, sizeof(p), "orbit.cfg");
     int n = snprintf(buf, sizeof(buf),
-                     "background=%d\nsort=%d\ntabs=%d\nclock=%d\nsounds=%d\nmusic=%d\nlast=%s\n",
+                     "background=%d\nsort=%d\ntabs=%d\nclock=%d\nsounds=%d\nmusic=%d\nhidden=%d\nlast=%s\n",
                      g_cfg.bg_mode, g_cfg.sort_mode, g_cfg.category, g_cfg.clock_style, g_cfg.sounds,
-                     g_cfg.music, g_cfg.last_path);
+                     g_cfg.music, g_cfg.show_hidden, g_cfg.last_path);
     if (g_cfg.core_gb[0]) n += snprintf(buf + n, sizeof(buf) - n, "core_gb=%s\n", g_cfg.core_gb);
     if (g_cfg.core_gba[0] && n < (int)sizeof(buf)) n += snprintf(buf + n, sizeof(buf) - n, "core_gba=%s\n", g_cfg.core_gba);
     if (n >= (int)sizeof(buf)) n = sizeof(buf) - 1;
     file_write_all(p, buf, n);
 }
 
-/* meta.txt: "<favorite>\t<last_played>\t<path>" per line */
+/* meta.txt: "<flags>\t<last_played>\t<path>" per line. flags: bit 0 favourite,
+ * bit 1 hidden, bits 2-3 CPU clock (older files only have 0 or 1 there). */
 /* meta.txt read once at start-up, before the loader starts using the
  * storage, so applying it never waits behind the background scan */
 static char *g_meta_txt;
@@ -100,7 +103,10 @@ void meta_apply(void)
         for (int i = 0; i < g_games.count; i++) {
             Game *g = &g_games.items[i];
             if (strcmp(g->path, path) == 0) {
-                g->favorite = atoi(l) ? 1 : 0;
+                int f = atoi(l);
+                g->favorite = f & 1;
+                g->hidden = (f >> 1) & 1;
+                g->cpu = (f >> 2) & 3;
                 g->last_played = strtoul(t1 + 1, NULL, 10);
                 break;
             }
@@ -121,12 +127,22 @@ void meta_save(void)
     int n = 0;
     for (int i = 0; i < g_games.count; i++) {
         const Game *g = &g_games.items[i];
-        if (!g->favorite && !g->last_played) continue;
-        n += snprintf(buf + n, cap - n, "%d\t%lu\t%s\n", g->favorite, (unsigned long)g->last_played, g->path);
+        int f = g->favorite | g->hidden << 1 | (g->cpu & 3) << 2;
+        if (!f && !g->last_played) continue;
+        n += snprintf(buf + n, cap - n, "%d\t%lu\t%s\n", f, (unsigned long)g->last_played, g->path);
         if (n >= cap) { n = cap - 1; break; }
     }
     char p[300];
     path_in_dir(p, sizeof(p), "meta.txt");
     file_write_all(p, buf, n);
     xfree(buf);
+}
+
+void cpu_request(int cpu)
+{
+    static const int mhz[CPU_COUNT] = { 0, 222, 266, 333 };
+    char p[300], b[8];
+    path_in_dir(p, sizeof(p), "cpu.txt");
+    if (cpu <= CPU_AUTO || cpu >= CPU_COUNT) { sceIoRemove(p); return; }
+    file_write_all(p, b, snprintf(b, sizeof(b), "%d", mhz[cpu]));
 }

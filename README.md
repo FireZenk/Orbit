@@ -30,16 +30,20 @@ cada juego (`SND0.AT3`, como el XMB) cuando te paras sobre él.
 |---|---|
 | ←/→ (o stick) | Mover (mantener = scroll acelerado) |
 | ↑/↓ | Saltar a la letra anterior/siguiente (en *Recientes* y *Continuar*: ±5) |
-| L / R | Pestaña: Continuar · Todos · PSP · PS1 · GB · GBA · Homebrew · Favoritos (las de consolas sin juegos se ocultan) |
+| L / R | Pestaña: Continuar · Todos · PSP · PS1 · GB · GBA · Homebrew · Favoritos (las de consolas sin juegos se ocultan; la barra se desplaza si no caben) |
 | ○ | Ficha del juego: PIC0, región, tamaño, última partida guardada |
-| ✕ / START | Jugar |
+| ✕ | Jugar |
+| START | Opciones: favorito, velocidad de CPU y ocultar (del juego); fondo, orden, sonidos, música, mostrar ocultos y estilo del reloj; espacio libre |
 | △ | Marcar/desmarcar favorito |
 | □ | Orden A-Z / Recientes |
 | SELECT | Fondo: Dinámico · Ambiente · Minimal |
 | HOME / PS | Salir al XMB (también con el plugin) |
 
 *Continuar* muestra los 8 últimos juegos lanzados desde Orbit.
-Sonidos y música se pueden desactivar en `orbit.cfg` (`sounds=0`, `music=0`).
+La velocidad de CPU por juego (Auto · 222 · 266 · 333 MHz) la aplica
+`orbitboot.prx` al arrancar el juego, así que necesita la línea en `game.txt`
+/ `pops.txt`; *Auto* deja la del CFW. Al aplicarla, el plugin deja en
+`cpu.log` la velocidad antes, justo después y a los 10 s de juego.
 
 ## Instalar en la PSP Go
 
@@ -127,7 +131,8 @@ Para ir al XMB:
 
 En `vsh.txt` abre Orbit en lugar del XMB; en `game.txt` / `pops.txt` hace que
 «Salir del juego» (HOME) vaya directo a Orbit sin arrancar antes el XMB.
-Mantén **L** al salir del juego para ir al XMB.
+Mantén **L** al salir del juego para ir al XMB. También aplica la velocidad
+de CPU elegida para el juego en el menú START.
 
 Al arrancar, Orbit pinta la lista guardada en `cache.txt` al instante y
 comprueba la memoria en segundo plano; si hay juegos nuevos o borrados, la

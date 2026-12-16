@@ -31,3 +31,6 @@ kmod/orbitctl.prx: kmod/main.c kmod/exports.exp
 	$(MAKE) -C kmod
 
 src/orbitctl_blob.o: kmod/orbitctl.prx
+
+# rebuild every object when a header changes (structs are shared between files)
+$(OBJS): $(wildcard src/*.h)

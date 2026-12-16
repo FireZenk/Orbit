@@ -10,6 +10,7 @@ typedef struct {
     int  clock_style;    /* closed-slider clock: 0 strokes, 1 analog, 2 flip, 3 minimal */
     int  sounds;         /* navigation sounds on/off */
     int  music;          /* SND0 preview on/off */
+    int  show_hidden;    /* list games the user hid */
     char last_path[256]; /* focused game on exit/launch */
     char core_gb[160];   /* optional RetroArch core paths; empty = look in */
     char core_gba[160];  /* PSP/GAME/<any>/CORES                         */
@@ -25,5 +26,8 @@ void config_save(void);
 void meta_preload(void);
 void meta_apply(void);
 void meta_save(void);
+/* Tell orbitboot.prx the CPU clock for the game about to start (CPU_AUTO
+ * removes the request, so the CFW's own setting applies). */
+void cpu_request(int cpu);
 
 #endif
