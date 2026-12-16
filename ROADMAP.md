@@ -18,7 +18,7 @@ Esfuerzo: ● bajo · ●● medio · ●●● alto. Marca `[x]` al terminar.
 - [ ] **L7 · Vista en cuadrícula** ●● — alternativa al carrusel para bibliotecas grandes.
 - [ ] **L8 · Búsqueda** ●● — teclado rápido, además del salto por letra.
 - [ ] **L9 · Colecciones** ● — subcarpetas de `ISO/` como pestañas (la barra ya se desplaza: caben las que hagan falta).
-- [x] **L10 · Arranque instantáneo** ●● — lista desde `cache.txt` al instante con verificación en segundo plano, caché de iconos procesados (`icons/`), y salida de los juegos directa a Orbit sin pasar por el XMB.
+- [x] **L10 · Arranque instantáneo** ●● — lista desde `cache.txt` al instante con verificación en segundo plano, caché de iconos procesados (`icons/`), y salida de los juegos directa a Orbit sin pasar por el XMB. Después: precarga en segundo plano de iconos, fondos (`art/`) y música (`snd/`) de todos los juegos tras el primer escaneo, música de los vecinos en RAM y limpieza de lo huérfano. *Probar música en la PSP.*
 - [x] **L16 · Barra de pestañas desplazable** ● — tira entre L y R que se desplaza para mantener visible la pestaña activa, con flechas si hay más; deja sitio a más emuladores y colecciones.
 - [x] **L11 · Espacio libre** ● — memoria interna y M2, al pie del menú START (la barra superior ya no tiene sitio).
 

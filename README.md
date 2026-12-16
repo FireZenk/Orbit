@@ -157,6 +157,14 @@ Al arrancar, Orbit pinta la lista guardada en `cache.txt` al instante y
 comprueba la memoria en segundo plano; si hay juegos nuevos o borrados, la
 lista se actualiza sola. Los iconos ya procesados se guardan en `icons/` y los
 sonidos generados en `sfx.bin` (bórralo para regenerarlos).
+
+Tras comprobar la lista, Orbit prepara en segundo plano, juego a juego y solo
+mientras no te mueves, todo lo que necesita: icono (`icons/`), fondo ya
+desenfocado (`art/`, unos 280 KB por juego) y música SND0 copiada fuera del
+ISO/CSO (`snd/`). Así desde el primer recorrido nada se descomprime al vuelo.
+La música de los dos juegos vecinos se mantiene en RAM para que suene al
+llegar. Lo que pertenece a juegos que ya no están se borra, y al terminar deja
+`precache.log` con lo que ha generado y cuánto ha tardado.
 `boot.log` guarda los tiempos del último arranque.
 
 Para desinstalar, borra la línea de los tres archivos o pon `0` en lugar de `1`.
