@@ -33,17 +33,32 @@ cada juego (`SND0.AT3`, como el XMB) cuando te paras sobre él.
 | Botón | Acción |
 |---|---|
 | ←/→ (o stick) | Mover (mantener = scroll acelerado) |
-| ↑/↓ | Saltar a la letra anterior/siguiente (en *Recientes* y *Continuar*: ±5) |
+| ↑/↓ | Saltar a la letra anterior/siguiente (en *Recientes*, *Añadidos* y *Continuar*: ±5) |
 | L / R | Pestaña: Continuar · Todos · PSP · PS1 · GB · GBA · Homebrew · Favoritos (las de consolas sin juegos se ocultan; la barra se desplaza si no caben) |
 | ○ | Ficha del juego: PIC0, región, tamaño, última partida guardada |
 | ✕ | Jugar |
-| START | Opciones. Del juego: favorito, velocidad de CPU, plugins, renombrar, ocultar, borrar. De Orbit: conexión USB, fondo, orden, sonidos, música, mostrar ocultos, reloj, modo noche, idioma; espacio libre |
+| START | Opciones. Del juego: favorito, velocidad de CPU, plugins, renombrar, ocultar, borrar. De Orbit: conexión USB, fondo (antes en SELECT), orden, sonidos, música, mostrar ocultos, reloj, modo noche, idioma; espacio libre |
 | △ | Marcar/desmarcar favorito |
-| □ | Orden A-Z / Recientes |
-| SELECT | Fondo: Dinámico · Ambiente · Minimal |
+| □ | Orden: A-Z · Recientes (jugados) · Añadidos |
+| SELECT | Buscar (teclado del sistema) |
 | HOME / PS | Salir al XMB (también con el plugin) |
 
 *Continuar* muestra los 8 últimos juegos lanzados desde Orbit.
+
+**Lo que el XMB no hace** (y Orbit sí):
+- **Buscar** (SELECT): escribe parte del nombre; da igual mayúsculas, tildes,
+  espacios o signos (`pokemon` encuentra *Pokémon*), y también vale el ID del
+  disco o el nombre original de un juego renombrado. Los resultados salen en
+  una pestaña «búsqueda» (L/R para salir); una búsqueda vacía la quita.
+- **Juegos nuevos**: Orbit apunta en `seen.txt` cuándo vio cada juego por
+  primera vez (la fecha del archivo no sirve: el ordenador la conserva al
+  copiar). Los copiados en los últimos 3 días y aún sin jugar llevan la
+  etiqueta *NUEVO*, el orden *Añadidos* los pone primero, y al volver de la
+  conexión USB se avisa de cuántos hay y se enfoca el último.
+- **Batería en %** junto al icono, y en el menú START el tiempo restante
+  (o *cargando* / *enchufada*).
+- **Títulos largos** completos: si no caben, se desplazan tras un momento
+  parado en el juego en vez de quedarse cortados.
 La velocidad de CPU por juego (Auto · 222 · 266 · 333 MHz) la aplica
 `orbitboot.prx` al arrancar el juego, así que necesita la línea en `game.txt`
 / `pops.txt`; *Auto* deja la del CFW. Al aplicarla, el plugin deja en

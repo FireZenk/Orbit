@@ -731,7 +731,7 @@ static void draw_top_bar(void)
     if (pct >= 0) {   /* the XMB only shows the icon: the number too */
         status_x -= 30;
         draw_battery_icon(status_x, 11, a, pct);
-        char p[8];
+        char p[12];
         snprintf(p, sizeof(p), "%d%%", pct);
         u32 pc = pct <= 15 && !scePowerIsPowerOnline() ? RGBA(255, 120, 110, (int)(240 * a)) : RGBA(255, 255, 255, (int)(200 * a));
         status_x -= 4 + text_width(FONT_REGULAR, 0.5f, p);
@@ -1067,7 +1067,7 @@ static void menu_value(int i, char *out, int cap)
     case MI_RENAME:      snprintf(out, cap, "%s", g && g->orig_title[0] ? TR("Propio", "Custom") : ""); break;
     case MI_HIDE:        snprintf(out, cap, "%s", YES_NO(g && g->hidden)); break;
     case MI_BG:          snprintf(out, cap, "%s", BG_NAME(g_cfg.bg_mode % 3)); break;
-    case MI_SORT:        snprintf(out, cap, "%s", SORT_NAME(g_cfg.sort_mode & 1)); break;
+    case MI_SORT:        snprintf(out, cap, "%s", SORT_NAME(g_cfg.sort_mode % 3)); break;
     case MI_SOUNDS:      snprintf(out, cap, "%s", YES_NO(g_cfg.sounds)); break;
     case MI_MUSIC:       snprintf(out, cap, "%s", YES_NO(g_cfg.music)); break;
     case MI_SHOW_HIDDEN: snprintf(out, cap, "%s", YES_NO(g_cfg.show_hidden)); break;
@@ -1185,7 +1185,7 @@ static void menu_change(int i, int d)
         usb_open();
         return;
     case MI_BG:          g_cfg.bg_mode = (g_cfg.bg_mode + d + 3) % 3; break;
-    case MI_SORT:        g_cfg.sort_mode ^= 1; S.menu_dirty = 1; break;
+    case MI_SORT:        g_cfg.sort_mode = (g_cfg.sort_mode + d + 3) % 3; S.menu_dirty = 1; break;
     case MI_SOUNDS:      g_cfg.sounds ^= 1; break;
     case MI_MUSIC:       g_cfg.music ^= 1; break;
     case MI_SHOW_HIDDEN: g_cfg.show_hidden ^= 1; S.menu_dirty = 1; break;
@@ -1216,6 +1216,7 @@ static void do_delete(void)
     S.menu_dirty = 1;
     toast(TR("Juego borrado", "Game deleted"));
     menu_close();
+    S.usb_rescan = 0;
     loader_recheck();   /* the storage scan brings the real list */
 }
 
@@ -1263,6 +1264,26 @@ static void free_label(char *out, int cap, const char *name, int tenths)
     if (tenths == -1) snprintf(out, cap, "%s  \xC2\xB7  ...", name);
     else snprintf(out, cap, TR("%s  \xC2\xB7  %d,%d GB libres", "%s  \xC2\xB7  %d.%d GB free"), name, tenths / 10,
                   tenths % 10);
+}
+
+/* "Batería  ·  82 %  ·  3 h 10 min": the XMB never says how long is left. */
+static void battery_label(char *out, int cap)
+{
+    out[0] = 0;
+    int pct = scePowerGetBatteryLifePercent();
+    if (pct < 0) return;
+    const char *name = TR("Batería", "Battery");
+    if (scePowerIsPowerOnline() > 0) {
+        if (scePowerIsBatteryCharging() > 0)
+            snprintf(out, cap, TR("%s  \xC2\xB7  %d %%  \xC2\xB7  cargando", "%s  \xC2\xB7  %d %%  \xC2\xB7  charging"), name, pct);
+        else snprintf(out, cap, TR("%s  \xC2\xB7  %d %%  \xC2\xB7  enchufada", "%s  \xC2\xB7  %d %%  \xC2\xB7  plugged in"), name, pct);
+        return;
+    }
+    int min = scePowerGetBatteryLifeTime();
+    if (min <= 0 || min > 24 * 60) snprintf(out, cap, "%s  \xC2\xB7  %d %%", name, pct);
+    else if (min < 60) snprintf(out, cap, TR("%s  \xC2\xB7  %d %%  \xC2\xB7  %d min", "%s  \xC2\xB7  %d %%  \xC2\xB7  %d min left"), name, pct, min);
+    else snprintf(out, cap, TR("%s  \xC2\xB7  %d %%  \xC2\xB7  %d h %02d min", "%s  \xC2\xB7  %d %%  \xC2\xB7  %d h %02d min left"),
+                  name, pct, min / 60, min % 60);
 }
 
 static void draw_menu_row(float px, float pw, float y, float row, float a, int on, int en, const char *label,
@@ -1333,7 +1354,7 @@ static void draw_menu(float dt)
     Game *g = focused();
     char val[48];
 
-    float top = py + 8, bottom = py + ph - 34;   /* the scrolling list */
+    float top = py + 8, bottom = py + ph - 47;   /* the scrolling list */
     if (S.menu_page == 1) {
         text_draw(FONT_BOLD, lx, top + 14, 0.5f, accent(a), TEXT_LEFT, TR("Plugins de este juego", "Plugins for this game"));
         float y = top + 22;
@@ -1368,18 +1389,21 @@ static void draw_menu(float dt)
             y += row;
         }
         gfx_clip_reset();
-        /* storage */
+        /* battery and storage */
         char buf[64];
-        float fy = py + ph - 24;
+        float fy = py + ph - 37;
         draw_rect(lx, fy - 9, pw - 28, 1, RGBA(255, 255, 255, (int)(28 * a)));
         u32 dim = RGBA(255, 255, 255, (int)(120 * a));
+        battery_label(buf, sizeof(buf));
+        if (buf[0]) { text_draw(FONT_REGULAR, lx, fy + 3, 0.46f, dim, TEXT_LEFT, buf); fy += 13; }
         if (g_free_ef != -2) {
             free_label(buf, sizeof(buf), TR("Interna", "Internal"), g_free_ef);
             text_draw(FONT_REGULAR, lx, fy + 3, 0.46f, dim, TEXT_LEFT, buf);
+            fy += 13;
         }
         if (g_free_ms != -2) {
             free_label(buf, sizeof(buf), "M2", g_free_ms);
-            text_draw(FONT_REGULAR, lx, fy + 16, 0.46f, dim, TEXT_LEFT, buf);
+            text_draw(FONT_REGULAR, lx, fy + 3, 0.46f, dim, TEXT_LEFT, buf);
         }
     }
     if (S.confirm) draw_confirm(a);
@@ -1414,7 +1438,10 @@ static void usb_leave(void)
     S.usb = 0;
     if (was) usb_log_write(config_dir());
     loader_pause(0);
-    if (was) loader_recheck();   /* the computer may have added or removed games */
+    if (was) {
+        loader_recheck();   /* the computer may have added or removed games */
+        S.usb_rescan = 1;   /* and new ones get the focus */
+    }
     audio_sfx(SFX_CLOSE);
 }
 
@@ -1800,7 +1827,7 @@ static void move_to(int pos)
 static void jump_letter(int dir)
 {
     if (!S.count) return;
-    if (g_cfg.sort_mode == 1 || g_cfg.category == CAT_RECENT) { move_to(S.sel + dir * 5); return; }
+    if (g_cfg.sort_mode != 0 || g_cfg.category == CAT_RECENT) { move_to(S.sel + dir * 5); return; }
     char cur = title_letter(&g_games.items[S.order[S.sel]]);
     int p = S.sel;
     if (dir > 0) {
@@ -1819,6 +1846,47 @@ static void jump_letter(int dir)
     S.letter[0] = title_letter(&g_games.items[S.order[S.sel]]);
     S.letter[1] = 0;
     S.letter_t = 0.8f;
+}
+
+/* SELECT: type part of a name (any case, accents or spacing) and the
+ * matches get their own tab. An empty search closes that tab. */
+static void search_open(void)
+{
+    Game *g = focused();
+    int keep = g ? S.order[S.sel] : -1;
+    char out[64];
+    audio_sfx(SFX_OPEN);
+    int ok = osk_input(TR("Buscar juego (vacío = quitar búsqueda)", "Search games (empty = clear search)"), S.query,
+                       out, sizeof(out), draw_launcher_frame);
+    /* the keyboard ate the buttons: don't take them as presses afterwards */
+    SceCtrlData pad;
+    sceCtrlPeekBufferPositive(&pad, 1);
+    S.prev_buttons = pad.Buttons;
+    if (!ok) return;
+    char f[64];
+    fold(out, f, sizeof(f));
+    if (!f[0]) {
+        S.query[0] = S.query_fold[0] = 0;
+        if (g_cfg.category == CAT_SEARCH) g_cfg.category = CAT_ALL;
+    } else {
+        char *b = out;
+        while (*b == ' ') b++;
+        char *e = b + strlen(b);
+        while (e > b && e[-1] == ' ') *--e = 0;
+        str_copy(S.query, b, sizeof(S.query));
+        str_copy(S.query_fold, f, sizeof(S.query_fold));
+        g_cfg.category = CAT_SEARCH;
+    }
+    view_build(keep);
+    S.title_t = 0;
+    S.tab_w = 0;   /* the tab strip jumps to the new tab */
+    audio_sfx(SFX_TAB);
+    if (g_cfg.category == CAT_SEARCH) {
+        char msg[96];
+        if (S.count == 1) snprintf(msg, sizeof(msg), "%s", TR("1 juego encontrado", "1 game found"));
+        else snprintf(msg, sizeof(msg), TR("%d juegos encontrados", "%d games found"), S.count);
+        toast(msg);
+    }
 }
 
 static void handle_input(float dt)
@@ -1917,17 +1985,17 @@ static void handle_input(float dt)
         config_save();
     }
     if (pressed & PSP_CTRL_SQUARE) {
-        g_cfg.sort_mode ^= 1;
+        g_cfg.sort_mode = (g_cfg.sort_mode + 1) % 3;
         view_build(keep);
         audio_sfx(SFX_TAB);
-        toast(g_cfg.sort_mode ? TR("Ordenado por jugados recientemente", "Sorted by recently played")
-                              : TR("Ordenado alfabéticamente", "Sorted alphabetically"));
+        toast(g_cfg.sort_mode == 1   ? TR("Ordenado por jugados recientemente", "Sorted by recently played")
+              : g_cfg.sort_mode == 2 ? TR("Ordenado por añadidos recientemente", "Sorted by recently added")
+                                     : TR("Ordenado alfabéticamente", "Sorted alphabetically"));
         config_save();
     }
-    if (pressed & PSP_CTRL_SELECT) {
-        g_cfg.bg_mode = (g_cfg.bg_mode + 1) % 3;
-        audio_sfx(SFX_OPEN);
-        config_save();
+    if (pressed & PSP_CTRL_SELECT) {   /* the background style lives in START */
+        search_open();
+        return;
     }
     if ((pressed & PSP_CTRL_TRIANGLE) && g) {
         g->favorite ^= 1;
@@ -2009,12 +2077,29 @@ static void adopt_new_list(void)
 
     loader_adopt_list();
     meta_apply();
+    int fresh = seen_apply();
     xfree(S.order);
     S.order = NULL;
     S.cur.game = game_by_path(cur);
     S.prev.game = game_by_path(prev);
     S.art_requested = -1;
     view_build(game_by_path(keep));
+
+    /* games that just arrived: say so, and after a USB copy go to them */
+    int from_usb = S.usb_rescan;
+    S.usb_rescan = 0;
+    if (!fresh) return;
+    char msg[96];
+    if (fresh == 1) snprintf(msg, sizeof(msg), "%s", TR("1 juego nuevo", "1 new game"));
+    else snprintf(msg, sizeof(msg), TR("%d juegos nuevos", "%d new games"), fresh);
+    toast(msg);
+    if (!from_usb) return;
+    int newest = -1;
+    for (int i = 0; i < g_games.count; i++)
+        if (is_new(&g_games.items[i]) && (newest < 0 || g_games.items[i].added > g_games.items[newest].added)) newest = i;
+    if (newest < 0) return;
+    if (!in_category(&g_games.items[newest], g_cfg.category)) g_cfg.category = CAT_ALL;
+    view_build(newest);
 }
 
 static void do_launch(void)
@@ -2048,6 +2133,7 @@ static void do_launch(void)
 static void update(float dt)
 {
     S.time += dt;
+    S.now = (u32)time(NULL);
     S.intro = clampf(S.intro + dt / 0.6f, 0, 1);
     S.title_t = clampf(S.title_t + dt / 0.22f, 0, 1);
     S.letter_t = fmaxf(0, S.letter_t - dt);
@@ -2139,6 +2225,8 @@ void ui_run(volatile int *exit_requested)
 
     if (g_cfg.category < 0 || g_cfg.category >= CAT_COUNT) g_cfg.category = CAT_ALL;
     meta_apply();
+    S.now = (u32)time(NULL);
+    seen_apply();
     boot_mark("meta");
     int keep = -1;
     for (int i = 0; i < g_games.count && g_cfg.last_path[0]; i++)

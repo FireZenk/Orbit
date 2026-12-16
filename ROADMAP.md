@@ -16,7 +16,10 @@ Esfuerzo: ● bajo · ●● medio · ●●● alto. Marca `[x]` al terminar.
 ### Medio
 - [ ] **L6 · Iconos animados** ●●● — vídeo `ICON1.PMF` en el foco.
 - [ ] **L7 · Vista en cuadrícula** ●● — alternativa al carrusel para bibliotecas grandes.
-- [ ] **L8 · Búsqueda** ●● — teclado rápido, además del salto por letra.
+- [x] **L8 · Búsqueda** ●● — SELECT abre el teclado del sistema; coincidencia sin mayúsculas, tildes ni signos (título, original o ID), resultados en una pestaña propia. El fondo pasa al menú START.
+- [x] **L18 · Juegos nuevos** ● — `seen.txt` guarda cuándo apareció cada juego (Finder conserva la fecha del archivo); etiqueta *NUEVO* 3 días, orden *Añadidos* (□), aviso y foco al último tras la conexión USB.
+- [x] **L19 · Batería en %** ● — número junto al icono y tiempo restante en el menú START (el XMB solo muestra el icono).
+- [x] **L20 · Títulos largos** ● — se desplazan en vez de cortarse con "…".
 - [ ] **L9 · Colecciones** ● — subcarpetas de `ISO/` como pestañas (la barra ya se desplaza: caben las que hagan falta).
 - [x] **L10 · Arranque instantáneo** ●● — lista desde `cache.txt` al instante con verificación en segundo plano, caché de iconos procesados (`icons/`), y salida de los juegos directa a Orbit sin pasar por el XMB. Después: precarga en segundo plano de iconos, fondos (`art/`) y música (`snd/`) de todos los juegos tras el primer escaneo, música de los vecinos en RAM y limpieza de lo huérfano. *Probar música en la PSP.*
 - [x] **L16 · Barra de pestañas desplazable** ● — tira entre L y R que se desplaza para mantener visible la pestaña activa, con flechas si hay más; deja sitio a más emuladores y colecciones.
