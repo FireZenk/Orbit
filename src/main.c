@@ -64,6 +64,12 @@ int main(int argc, char *argv[])
     char *slash = strrchr(dir, '/');
     if (slash) *slash = 0;
     config_set_dir(dir);
+    /* xmb.flag only means something between quitting Orbit with HOME and the
+     * XMB starting. One still here (the XMB never got to delete it) would make
+     * orbitboot.prx send the next game's exit to the XMB instead of Orbit. */
+    char flag[300];
+    snprintf(flag, sizeof(flag), "%s/xmb.flag", dir);
+    sceIoRemove(flag);
     plugins_restore();   /* undo the per-game plugin changes of the last launch */
     boot_import_vsh(dir);
     config_load();
@@ -90,8 +96,6 @@ int main(int argc, char *argv[])
 
     /* Leaving with HOME means "take me to the XMB": tell orbitboot.prx (the
      * VSH plugin that otherwise reopens Orbit) to let the XMB through once. */
-    char flag[300];
-    snprintf(flag, sizeof(flag), "%s/xmb.flag", dir);
     file_write_all(flag, "1", 1);
 
     sceKernelExitGame();
