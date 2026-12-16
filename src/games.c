@@ -358,16 +358,10 @@ static void scan_eboot_dir(const char *dir, int store, volatile int *progress)
 
 /* -------------------------------------------------------------------- ROMs */
 
-/* ROMs live under <dev>:/ROMS in any layout (ROMS/GBA, ROMS/GB/Eris Games, ...):
- * the extension says the console. Folders holding artwork are skipped. */
-
-static int rom_type_for(const char *name)
-{
-    if (str_ends_with_ci(name, ".gba")) return GAME_GBA;
-    if (str_ends_with_ci(name, ".gbc")) return GAME_GBC;
-    if (str_ends_with_ci(name, ".gb")) return GAME_GB;
-    return -1;
-}
+/* ROMs live under <dev>:/ROMS in any layout (ROMS/NES, ROMS/GB/Eris Games, ...).
+ * A folder named after a console (systems.c) decides for the files inside it,
+ * which is how shared extensions (.bin, .zip, .dsk) are told apart; elsewhere
+ * the extension alone says the console. Folders holding artwork are skipped. */
 
 static int is_art_dir(const char *name)
 {
@@ -385,6 +379,7 @@ static void rom_title(char *out, int cap, const char *name)
     str_copy(tmp, name, sizeof(tmp));
     char *dot = strrchr(tmp, '.');
     if (dot && dot != tmp) *dot = 0;
+    if (str_ends_with_ci(tmp, ".p8")) tmp[strlen(tmp) - 3] = 0;   /* PICO-8 "cart.p8.png" */
 
     const char *p = tmp;
     const char *q = p;
@@ -414,7 +409,7 @@ static void rom_header(const char *path, Game *g)
     u8 h[0x150];
     int n = sceIoRead(fd, h, sizeof(h));
     sceIoClose(fd);
-    if (g->type == GAME_GBA) {
+    if (g->type == GAME_ROM_FIRST + SYS_GBA) {
         if (n < 0xC0 || h[0xB2] != 0x96) return;   /* fixed byte of every GBA header */
         char code[5];
         for (int i = 0; i < 4; i++) {
@@ -424,8 +419,8 @@ static void rom_header(const char *path, Game *g)
         }
         code[4] = 0;
         snprintf(g->disc_id, sizeof(g->disc_id), "AGB-%s", code);
-    } else if (n >= 0x150 && g->type == GAME_GB && (h[0x143] == 0x80 || h[0x143] == 0xC0)) {
-        g->type = GAME_GBC;
+    } else if (n >= 0x150 && g->type == GAME_ROM_FIRST + SYS_GB && (h[0x143] == 0x80 || h[0x143] == 0xC0)) {
+        g->type = GAME_ROM_FIRST + SYS_GBC;
     }
 }
 
@@ -452,13 +447,14 @@ static void add_rom(const char *dir, const char *name, int type, const SceIoStat
         g->type = c->type;
     } else {
         rom_title(g->title, sizeof(g->title), name);
-        rom_header(g->path, g);
+        int sys = game_system(type);
+        if (sys == SYS_GB || sys == SYS_GBA) rom_header(g->path, g);
     }
     sanitize(g->title);
     if (progress) (*progress)++;
 }
 
-static void scan_rom_dir(const char *dir, int store, int depth, volatile int *progress)
+static void scan_rom_dir(const char *dir, int store, int depth, int folder_sys, volatile int *progress)
 {
     SceUID d = sceIoDopen(dir);
     if (d < 0) return;
@@ -469,15 +465,16 @@ static void scan_rom_dir(const char *dir, int store, int depth, volatile int *pr
         const char *name = ent->d_name;
         if (name[0] == '.') continue;
         if (FIO_S_ISDIR(ent->d_stat.st_mode)) {
-            if (depth < 2 && !is_art_dir(name)) {
+            if (depth < 3 && !is_art_dir(name)) {
                 char sub[256];
                 snprintf(sub, sizeof(sub), "%s/%s", dir, name);
-                scan_rom_dir(sub, store, depth + 1, progress);
+                int s = system_for_folder(name);
+                scan_rom_dir(sub, store, depth + 1, s >= 0 ? s : folder_sys, progress);
             }
             continue;
         }
-        int type = rom_type_for(name);
-        if (type >= 0) add_rom(dir, name, type, &ent->d_stat, store, progress);
+        int sys = system_for_file(name, folder_sys);
+        if (sys >= 0) add_rom(dir, name, GAME_ROM_FIRST + sys, &ent->d_stat, store, progress);
     }
     xfree(ent);
     sceIoDclose(d);
@@ -502,7 +499,7 @@ void games_scan_into(GameList *out, const char *cache_path, const char *self_pat
         snprintf(p, sizeof(p), "%s/PSP/GAME", roots[i].root);
         scan_eboot_dir(p, roots[i].store, progress);
         snprintf(p, sizeof(p), "%s/ROMS", roots[i].root);
-        scan_rom_dir(p, roots[i].store, 0, progress);
+        scan_rom_dir(p, roots[i].store, 0, -1, progress);
     }
 
     if (cache_path) cache_save(cache_path);
@@ -680,40 +677,52 @@ static void sfo_save_fields(const u8 *sfo, int size, SaveInfo *out)
 /* RetroArch keeps cartridge saves in <dev>:/PSP/RETROARCH/SAVEFILES and states
  * in SAVESTATES (the device it was started from), or next to the ROM, maybe
  * in a per-core sub-folder. The newest file found is the latest save. */
+/* Newest of <dir>/<base>.<ext> and <dir>/<core>/<base>.<ext>: RetroArch keeps
+ * a folder per core name, so every subfolder is looked at. */
+static void save_check(const char *p, char *best, int cap, u64 *best_tick, int *best_state, int kind)
+{
+    SceIoStat st;
+    if (sceIoGetstat(p, &st) < 0 || FIO_S_ISDIR(st.st_mode)) return;
+    u64 tick = 0;
+    sceRtcGetTick(&st.sce_st_mtime, &tick);
+    if (tick <= *best_tick) return;
+    *best_tick = tick;
+    *best_state = kind;
+    str_copy(best, p, cap);
+}
+
 static int rom_find_save(const Game *g, SaveInfo *out)
 {
     char dir[256], base[160];
     rom_split(g, dir, sizeof(dir), base, sizeof(base));
 
     static const char *const roots[] = { "ef0:/PSP/RETROARCH", "ms0:/PSP/RETROARCH" };
-    static const char *const subs[] = { "", "/gpSP", "/Gambatte", "/Gearboy", "/TGB Dual", "/SameBoy", "/mGBA" };
     char best[512] = "";
     u64 best_tick = 0;
     int best_state = 0;
+    SceIoDirent *ent = xcalloc(1, sizeof(SceIoDirent));
 
-    for (int r = 0; r < 3; r++) {
-        for (int kind = 0; kind < 2; kind++) {           /* 0 .srm, 1 .state */
-            for (unsigned s = 0; s < sizeof(subs) / sizeof(subs[0]); s++) {
-                char p[512];
-                if (r == 2) {
-                    if (s) break;
-                    snprintf(p, sizeof(p), "%s/%s.%s", dir, base, kind ? "state" : "srm");
-                } else {
-                    snprintf(p, sizeof(p), "%s/%s%s/%s.%s", roots[r], kind ? "SAVESTATES" : "SAVEFILES", subs[s],
-                             base, kind ? "state" : "srm");
-                }
-                SceIoStat st;
-                if (sceIoGetstat(p, &st) < 0 || FIO_S_ISDIR(st.st_mode)) continue;
-                u64 tick = 0;
-                sceRtcGetTick(&st.sce_st_mtime, &tick);
-                if (tick > best_tick) {
-                    best_tick = tick;
-                    best_state = kind;
-                    str_copy(best, p, sizeof(best));
-                }
+    for (int kind = 0; kind < 2; kind++) {               /* 0 .srm, 1 .state */
+        const char *ext = kind ? "state" : "srm";
+        char p[512];
+        snprintf(p, sizeof(p), "%s/%s.%s", dir, base, ext);
+        save_check(p, best, sizeof(best), &best_tick, &best_state, kind);
+        for (int r = 0; r < 2; r++) {
+            char top[64];
+            snprintf(top, sizeof(top), "%s/%s", roots[r], kind ? "SAVESTATES" : "SAVEFILES");
+            snprintf(p, sizeof(p), "%s/%s.%s", top, base, ext);
+            save_check(p, best, sizeof(best), &best_tick, &best_state, kind);
+            SceUID d = ent ? sceIoDopen(top) : -1;
+            if (d < 0) continue;
+            while (memset(ent, 0, sizeof(*ent)), sceIoDread(d, ent) > 0) {
+                if (ent->d_name[0] == '.' || !FIO_S_ISDIR(ent->d_stat.st_mode)) continue;
+                snprintf(p, sizeof(p), "%s/%s/%s.%s", top, ent->d_name, base, ext);
+                save_check(p, best, sizeof(best), &best_tick, &best_state, kind);
             }
+            sceIoDclose(d);
         }
     }
+    xfree(ent);
     if (!best_tick) return 0;
     str_copy(out->title, best_state ? TR("Estado guardado", "Save state") : TR("Partida del cartucho", "Cartridge save"), sizeof(out->title));
     str_copy(out->detail, best_state ? TR("RetroArch  \xC2\xB7  ranura 0", "RetroArch  \xC2\xB7  slot 0") : TR("RetroArch  \xC2\xB7  memoria .srm", "RetroArch  \xC2\xB7  .srm memory"),
@@ -784,7 +793,7 @@ static const char *rom_region(const Game *g)
     name = name ? name + 1 : g->path;
     for (unsigned i = 0; i < sizeof(tags) / sizeof(tags[0]); i++)
         if (strstr(name, tags[i].tag)) return TR(tags[i].es, tags[i].en);
-    if (g->type == GAME_GBA && strlen(g->disc_id) == 8) {   /* AGB-XXXR: last letter is the region */
+    if (g->type == GAME_ROM_FIRST + SYS_GBA && strlen(g->disc_id) == 8) {   /* AGB-XXXR: last letter is the region */
         switch (g->disc_id[7]) {
         case 'S': return TR("España", "Spain");
         case 'P': return TR("Europa", "Europe");
@@ -818,21 +827,16 @@ const char *game_type_label(const Game *g)
     case GAME_ISO: return "PSP";
     case GAME_PSN: return "PSN";
     case GAME_PS1: return "PS1";
-    case GAME_GB:  return "GB";
-    case GAME_GBC: return "GBC";
-    case GAME_GBA: return "GBA";
-    default:       return "Homebrew";
+    default:
+        if (game_is_rom(g->type)) return g_systems[game_system(g->type)].label;
+        return "Homebrew";
     }
 }
 
 u32 game_system_color(const Game *g)
 {
-    switch (g->type) {
-    case GAME_GB:  return RGBA(139, 172, 15, 255);    /* DMG screen green */
-    case GAME_GBC: return RGBA(230, 70, 150, 255);    /* berry */
-    case GAME_GBA: return RGBA(104, 84, 220, 255);    /* indigo */
-    default:       return RGBA(90, 140, 255, 255);
-    }
+    if (game_is_rom(g->type)) return g_systems[game_system(g->type)].color;
+    return RGBA(90, 140, 255, 255);
 }
 
 const char *game_store_label(const Game *g)

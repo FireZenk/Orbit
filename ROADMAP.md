@@ -12,6 +12,7 @@ Esfuerzo: ● bajo · ●● medio · ●●● alto. Marca `[x]` al terminar.
 - [x] **L5 · Menú rápido (START)** ●● — por juego: favorito, CPU Auto/222/266/333 (la aplica `orbitboot.prx`), ocultar. Global: fondo, orden, sonidos, música, mostrar ocultos, estilo de reloj. Comprobado en la PSP Go: 333/166 MHz se mantiene en juego (`cpu.log`). Añadido después: plugins on/off por juego (reescribe `game.txt`/`pops.txt` antes de lanzar y lo restaura al volver) e idioma español/inglés (o el del sistema). *Probar plugins en la PSP.*
 
 - [x] **L15 · Emuladores GB / GBA** ●● — ROMs en `/ROMS`, pestañas GB y GBA, arranque directo del núcleo de RetroArch (Gearboy / gpSP), carátulas libretro, partidas en la ficha. Probado en PSP Go con RetroArch 1.22.2 (Gambatte reinicia la consola: descartado).
+- [x] **L22 · Más emuladores** ●● — tabla de 20 consolas en `src/systems.c` (carpeta + extensión → consola, núcleos por orden), una pestaña por consola con juegos, `core_<id>=` en `orbit.cfg`, partidas de cualquier carpeta de núcleo. Solo GB/GBC/GBA probados en PSP Go
 
 ### Medio
 - [ ] **L6 · Iconos animados** ●●● — vídeo `ICON1.PMF` en el foco.

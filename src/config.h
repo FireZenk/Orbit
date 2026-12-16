@@ -14,8 +14,8 @@ typedef struct {
     int  lang;           /* 0 = system language, 1 = Spanish, 2 = English */
     int  night;          /* closed-slider night mode: 0 auto (22-7 h), 1 always, 2 off */
     char last_path[256]; /* focused game on exit/launch */
-    char core_gb[160];   /* optional RetroArch core paths; empty = look in */
-    char core_gba[160];  /* PSP/GAME/<any>/CORES                         */
+    char core[SYS_COUNT][128]; /* "core_<id>=" RetroArch core per console; empty = look in */
+                               /* PSP/GAME/<any>/CORES for the ones in systems.c          */
 } Config;
 
 extern Config g_cfg;
@@ -26,6 +26,9 @@ void config_load(void);
 /* Resolve g_cfg.lang into g_lang_en (the system language for "auto"). */
 void lang_apply(void);
 void config_save(void);
+/* Core chosen in orbit.cfg for a console, or NULL. A console without one
+ * takes the one of its tab partner (GBC uses core_gb, NGPC core_ngp...). */
+const char *config_core(int sys);
 /* Favourites and last-played stamps, keyed by game path. */
 void meta_preload(void);
 void meta_apply(void);

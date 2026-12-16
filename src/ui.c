@@ -36,9 +36,12 @@
 #define WHITE RGBA(255, 255, 255, 255)
 #define SHADOW RGBA(0, 0, 0, 150)
 
-/* CAT_SEARCH is last so the saved tab numbers of the others never move; it
- * only shows while there is a search. */
-enum { CAT_RECENT, CAT_ALL, CAT_PSP, CAT_PS1, CAT_GB, CAT_GBA, CAT_HOMEBREW, CAT_FAVORITES, CAT_SEARCH, CAT_COUNT };
+/* Tab numbers are saved in orbit.cfg, so they never move: new tabs go at the
+ * end and cat_order() says where they show. The search tab only shows while
+ * there is a search; console tabs (GB, GBA, then CAT_SYS_MORE + the rest of
+ * systems.h's TAB_*) only while they have games. */
+enum { CAT_RECENT, CAT_ALL, CAT_PSP, CAT_PS1, CAT_GB, CAT_GBA, CAT_HOMEBREW, CAT_FAVORITES, CAT_SEARCH, CAT_SYS_MORE,
+       CAT_COUNT = CAT_SYS_MORE + SYS_TAB_COUNT - 2 };
 static const char *k_cat_es[CAT_COUNT] = { "Continuar", "Todos", "PSP", "PS1", "GB", "GBA", "Homebrew", "Favoritos", "" };
 static const char *k_cat_en[CAT_COUNT] = { "Continue", "All", "PSP", "PS1", "GB", "GBA", "Homebrew", "Favorites", "" };
 static const char *cat_name(int i);
@@ -257,9 +260,34 @@ static int is_new(const Game *g)
     return g->added > 1 && !g->last_played && S.now >= g->added && S.now - g->added < NEW_FOR;
 }
 
+/* Console tab (TAB_*) of a category, or -1. */
+static int cat_tab(int c)
+{
+    if (c == CAT_GB) return TAB_GB;
+    if (c == CAT_GBA) return TAB_GBA;
+    return c >= CAT_SYS_MORE && c < CAT_COUNT ? c - CAT_SYS_MORE + 2 : -1;
+}
+
+static int tab_cat(int t)
+{
+    return t == TAB_GB ? CAT_GB : t == TAB_GBA ? CAT_GBA : CAT_SYS_MORE + t - 2;
+}
+
+/* The k-th tab from the left: Continuar, Todos, PSP, PS1, consoles, Homebrew,
+ * Favoritos, search. */
+static int cat_order(int k)
+{
+    static const int head[] = { CAT_RECENT, CAT_ALL, CAT_PSP, CAT_PS1 };
+    static const int tail[] = { CAT_HOMEBREW, CAT_FAVORITES, CAT_SEARCH };
+    if (k < 4) return head[k];
+    if (k < 4 + SYS_TAB_COUNT) return tab_cat(k - 4);
+    return tail[k - 4 - SYS_TAB_COUNT];
+}
+
 static const char *cat_name(int i)
 {
     static char buf[80];
+    if (cat_tab(i) >= 0) return g_sys_tab_names[cat_tab(i)];
     if (i != CAT_SEARCH) return TR(k_cat_es[i], k_cat_en[i]);
     char q[40];
     text_fit(FONT_BOLD, 0.56f, 110.f, S.query, q, sizeof(q));
@@ -285,13 +313,12 @@ static int in_category(const Game *g, int cat)
     switch (cat) {
     case CAT_PSP:       return g->type == GAME_ISO || g->type == GAME_PSN;
     case CAT_PS1:       return g->type == GAME_PS1;
-    case CAT_GB:        return g->type == GAME_GB || g->type == GAME_GBC;
-    case CAT_GBA:       return g->type == GAME_GBA;
     case CAT_HOMEBREW:  return g->type == GAME_HOMEBREW;
     case CAT_FAVORITES: return g->favorite;
     case CAT_RECENT:    return g->last_played != 0;
     case CAT_SEARCH:    return matches_query(g);
-    default:            return 1;
+    case CAT_ALL:       return 1;
+    default:            return game_is_rom(g->type) && g_systems[game_system(g->type)].tab == cat_tab(cat);
     }
 }
 
@@ -308,8 +335,8 @@ static void count_categories(void)
 {
     memset(S.cat_n, 0, sizeof(S.cat_n));
     for (int i = 0; i < g_games.count; i++)
-        for (int c = CAT_PSP; c <= CAT_HOMEBREW; c++)
-            if (in_category(&g_games.items[i], c)) S.cat_n[c]++;
+        for (int c = CAT_PSP; c < CAT_COUNT; c++)
+            if (c != CAT_FAVORITES && c != CAT_SEARCH && in_category(&g_games.items[i], c)) S.cat_n[c]++;
 }
 
 /* Rebuild the filtered/sorted list, keeping keep_game focused if present. */
@@ -761,7 +788,8 @@ static void draw_top_bar(void)
     float x0 = 18 + lw + 6, x1 = status_x - 12 - rw - 6;   /* the strip */
 
     float total = 0, on_x = 0, on_w = 0;
-    for (int i = 0; i < CAT_COUNT; i++) {
+    for (int k = 0; k < CAT_COUNT; k++) {
+        int i = cat_order(k);
         if (!cat_visible(i)) continue;
         float w = text_width(i == g_cfg.category ? FONT_BOLD : FONT_REGULAR, size, CAT_NAME(i));
         if (i == g_cfg.category) { on_x = total; on_w = w; }
@@ -779,7 +807,8 @@ static void draw_top_bar(void)
 
     gfx_clip(x0, 0, span, 34);
     float x = x0 - S.tab_scroll;
-    for (int i = 0; i < CAT_COUNT; i++) {
+    for (int k = 0; k < CAT_COUNT; k++) {
+        int i = cat_order(k);
         if (!cat_visible(i)) continue;
         int on = i == g_cfg.category;
         float w = text_width(on ? FONT_BOLD : FONT_REGULAR, size, CAT_NAME(i));
@@ -1994,9 +2023,10 @@ static void handle_input(float dt)
 
     if (pressed & (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER)) {
         int d = (pressed & PSP_CTRL_RTRIGGER) ? 1 : -1;
-        int c = g_cfg.category;
-        do c = (c + d + CAT_COUNT) % CAT_COUNT; while (!cat_visible(c));
-        g_cfg.category = c;
+        int k = 0;
+        while (k < CAT_COUNT && cat_order(k) != g_cfg.category) k++;
+        do k = (k + d + CAT_COUNT) % CAT_COUNT; while (!cat_visible(cat_order(k)));
+        g_cfg.category = cat_order(k);
         view_build(keep);
         S.title_t = 0;
         audio_sfx(SFX_TAB);

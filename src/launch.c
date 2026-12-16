@@ -98,14 +98,12 @@ static int launch_homebrew(const Game *g)
  * <core>_libretro.PBP, that takes the content path as argv[1]. Quitting it
  * goes back to the VSH, where orbitboot.prx brings Orbit up again. */
 
-/* Gambatte last: on a PSP Go (RetroArch 1.22.2) it reboots the console as
- * soon as a game starts, while Gearboy runs the same ROMs fine. */
-static const char *const k_gb_cores[] = { "gearboy", "tgbdual", "sameboy", "gambatte", NULL };
-static const char *const k_gba_cores[] = { "gpsp", "mgba", "vba_next", "vbam", NULL };
+/* Which cores each console tries, best first, is in systems.c. */
 
 const char *launch_core_name(const Game *g)
 {
-    return g->type == GAME_GBA ? "gpSP" : "Gearboy";
+    int sys = game_system(g->type);
+    return sys >= 0 ? g_systems[sys].core_name : "";
 }
 
 #define MAX_CORE_DIRS 8
@@ -133,15 +131,16 @@ static int core_dirs(char dirs[][160])
 
 static int find_core(const Game *g, char *out, int cap)
 {
-    const char *override = g->type == GAME_GBA ? g_cfg.core_gba : g_cfg.core_gb;
-    if (override[0] && file_exists(override)) { str_copy(out, override, cap); return 0; }
+    int sys = game_system(g->type);
+    if (sys < 0) return -1;
+    const char *override = config_core(sys);
+    if (override && file_exists(override)) { str_copy(out, override, cap); return 0; }
 
-    char dirs[MAX_CORE_DIRS][160];
+    char dirs[MAX_CORE_DIRS][160], name[40];
     int nd = core_dirs(dirs);
-    const char *const *names = g->type == GAME_GBA ? k_gba_cores : k_gb_cores;
-    for (int i = 0; names[i]; i++)
+    for (int i = 0; system_core(sys, i, name, sizeof(name)); i++)
         for (int d = 0; d < nd; d++) {
-            snprintf(out, cap, "%s/%s_libretro.PBP", dirs[d], names[i]);
+            snprintf(out, cap, "%s/%s_libretro.PBP", dirs[d], name);
             if (file_exists(out)) return 0;
         }
     return -1;

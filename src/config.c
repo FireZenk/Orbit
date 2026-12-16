@@ -1,11 +1,13 @@
 #include "config.h"
 #include "util.h"
 
+#include <ctype.h>
 #include <pspiofilemgr.h>
 #include <psputility.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 
 Config g_cfg;
@@ -54,22 +56,39 @@ void config_load(void)
         else if (!strcmp(k, "lang")) g_cfg.lang = atoi(v) % 3;
         else if (!strcmp(k, "night")) g_cfg.night = atoi(v) % 3;
         else if (!strcmp(k, "last")) str_copy(g_cfg.last_path, v, sizeof(g_cfg.last_path));
-        else if (!strcmp(k, "core_gb")) str_copy(g_cfg.core_gb, v, sizeof(g_cfg.core_gb));
-        else if (!strcmp(k, "core_gba")) str_copy(g_cfg.core_gba, v, sizeof(g_cfg.core_gba));
+        else if (!strncmp(k, "core_", 5)) {
+            for (int i = 0; i < SYS_COUNT; i++)
+                if (!strcasecmp(k + 5, g_systems[i].id)) str_copy(g_cfg.core[i], v, sizeof(g_cfg.core[i]));
+        }
     }
     xfree(txt);
 }
 
+const char *config_core(int sys)
+{
+    if (sys < 0 || sys >= SYS_COUNT) return NULL;
+    if (g_cfg.core[sys][0]) return g_cfg.core[sys];
+    for (int i = 0; i < sys; i++)
+        if (g_systems[i].tab == g_systems[sys].tab && g_cfg.core[i][0]) return g_cfg.core[i];
+    return NULL;
+}
+
 void config_save(void)
 {
-    char p[300], buf[1024];
+    static char buf[1024 + SYS_COUNT * 140];   /* static: config_save runs on small stacks too */
+    char p[300];
     path_in_dir(p, sizeof(p), "orbit.cfg");
     int n = snprintf(buf, sizeof(buf),
                      "background=%d\nsort=%d\ntabs=%d\nclock=%d\nsounds=%d\nmusic=%d\nhidden=%d\nlang=%d\nnight=%d\nlast=%s\n",
                      g_cfg.bg_mode, g_cfg.sort_mode, g_cfg.category, g_cfg.clock_style, g_cfg.sounds,
                      g_cfg.music, g_cfg.show_hidden, g_cfg.lang, g_cfg.night, g_cfg.last_path);
-    if (g_cfg.core_gb[0]) n += snprintf(buf + n, sizeof(buf) - n, "core_gb=%s\n", g_cfg.core_gb);
-    if (g_cfg.core_gba[0] && n < (int)sizeof(buf)) n += snprintf(buf + n, sizeof(buf) - n, "core_gba=%s\n", g_cfg.core_gba);
+    for (int i = 0; i < SYS_COUNT && n < (int)sizeof(buf); i++) {
+        if (!g_cfg.core[i][0]) continue;
+        char id[16];
+        str_copy(id, g_systems[i].id, sizeof(id));
+        for (char *c = id; *c; c++) *c = (char)tolower((unsigned char)*c);
+        n += snprintf(buf + n, sizeof(buf) - n, "core_%s=%s\n", id, g_cfg.core[i]);
+    }
     if (n >= (int)sizeof(buf)) n = sizeof(buf) - 1;
     file_write_all(p, buf, n);
 }

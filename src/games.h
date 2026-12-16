@@ -3,19 +3,20 @@
 
 #include <psptypes.h>
 #include "gfx.h"
+#include "systems.h"
 
 typedef enum {
     GAME_ISO = 0,      /* UMD image (.iso / .cso)        */
     GAME_PSN,          /* PSP EBOOT from PSN (EG)        */
     GAME_PS1,          /* PS1 classic, POPS (ME)         */
     GAME_HOMEBREW,     /* homebrew / apps (MG and other) */
-    GAME_GB,           /* Game Boy ROM (.gb), RetroArch   */
-    GAME_GBC,          /* Game Boy Color ROM (.gbc)       */
-    GAME_GBA,          /* Game Boy Advance ROM (.gba)     */
+    GAME_ROM_FIRST,    /* ROMs: GAME_ROM_FIRST + SYS_* (systems.h), run in RetroArch */
 } GameType;
 
 /* ROMs run in an emulator instead of being booted by the CFW. */
-static inline int game_is_rom(int type) { return type >= GAME_GB && type <= GAME_GBA; }
+static inline int game_is_rom(int type) { return type >= GAME_ROM_FIRST && type < GAME_ROM_FIRST + SYS_COUNT; }
+/* The console of a ROM (SYS_*), or -1. */
+static inline int game_system(int type) { return game_is_rom(type) ? type - GAME_ROM_FIRST : -1; }
 
 typedef enum { STORE_MS0 = 0, STORE_EF0 = 1 } GameStore;
 

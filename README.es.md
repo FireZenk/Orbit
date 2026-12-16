@@ -25,8 +25,7 @@ cada juego (`SND0.AT3`, como el XMB) cuando te paras sobre él.
 | EBOOT PSN (`EG`) | `*/PSP/GAME/*/EBOOT.PBP` | NP9660/UMD |
 | PS1 / POPS (`ME`) | `*/PSP/GAME/*/EBOOT.PBP` | POPS |
 | Homebrew (`MG`) | `*/PSP/GAME/*/EBOOT.PBP` | MS2 / EF2 |
-| Game Boy / Color (`.gb`, `.gbc`) | `*/ROMS/**` (hasta 2 niveles) | RetroArch · Gearboy |
-| Game Boy Advance (`.gba`) | `*/ROMS/**` (hasta 2 niveles) | RetroArch · gpSP |
+| ROMs de 20 consolas (GB, GBA, NES, SNES, Mega Drive...) | `*/ROMS/**` (hasta 3 niveles) | Núcleo de RetroArch ([Emuladores](#emuladores)) |
 
 `ef0:` es la memoria interna de la PSP Go; `ms0:` la tarjeta M2.
 
@@ -36,7 +35,7 @@ cada juego (`SND0.AT3`, como el XMB) cuando te paras sobre él.
 |---|---|
 | ←/→ (o stick) | Mover (mantener = scroll acelerado) |
 | ↑/↓ | Saltar a la letra anterior/siguiente (en *Recientes*, *Añadidos* y *Continuar*: ±5) |
-| L / R | Pestaña: Continuar · Todos · PSP · PS1 · GB · GBA · Homebrew · Favoritos (las de consolas sin juegos se ocultan; la barra se desplaza si no caben) |
+| L / R | Pestaña: Continuar · Todos · PSP · PS1 · una por consola (GB, GBA, NES...) · Homebrew · Favoritos (las de consolas sin juegos se ocultan; la barra se desplaza si no caben) |
 | ○ | Ficha del juego: PIC0, región, tamaño, última partida guardada |
 | ✕ | Jugar |
 | START | Opciones. Del juego: favorito, velocidad de CPU, plugins, renombrar, ocultar, borrar. De Orbit: conexión USB, fondo (antes en SELECT), orden, sonidos, música, mostrar ocultos, reloj, modo noche, idioma; espacio libre |
@@ -112,32 +111,74 @@ arranca casi al instante. Guarda `orbit.cfg` (ajustes, último juego),
 Requiere CFW **ARK-4** o **PRO/PRO-C** (mismas NIDs de `SystemCtrlForUser`).
 Sin CFW muestra un aviso en vez de arrancar.
 
-## Emuladores: Game Boy y Game Boy Advance
+## Emuladores
 
-Orbit lista las ROMs de `ms0:/ROMS` y `ef0:/ROMS` (cualquier estructura, p. ej.
-`ROMS/GBA`, `ROMS/GB/Eris Games`) y las abre con **RetroArch para PSP**: lanza
-directamente el núcleo (`<RetroArch>/CORES/<núcleo>_libretro.PBP`) pasándole la
-ROM, sin pasar por el menú de RetroArch. Al salir del emulador vuelves a Orbit
-(con el plugin `orbitboot.prx`).
+Orbit lista las ROMs de `ms0:/ROMS` y `ef0:/ROMS` y las abre con **RetroArch
+para PSP**: lanza directamente el núcleo
+(`<RetroArch>/CORES/<núcleo>_libretro.PBP`) pasándole la ROM, sin pasar por el
+menú de RetroArch. Al salir del emulador vuelves a Orbit (con el plugin
+`orbitboot.prx`). Cada consola tiene su pestaña en cuanto tiene juegos.
 
-1. Instala RetroArch PSP en `PSP/GAME/RetroArch/` con los núcleos `gpsp`
-   (GBA) y `gearboy` (GB/GBC) en `CORES/`. Orbit busca en cualquier
-   `PSP/GAME/*/CORES`; también acepta `tgbdual`/`sameboy` y
-   `mgba`/`vba_next`. `gambatte` queda como último recurso: en la PSP Go
-   (RetroArch 1.22.2) reinicia la consola al arrancar un juego. Se puede forzar uno en `orbit.cfg`:
+Una carpeta con el nombre de una consola (dan igual mayúsculas, espacios, `-`
+y `_`: `ROMS/Mega Drive`, `ROMS/megadrive`) decide por todo lo que hay dentro,
+hasta 3 niveles (`ROMS/GB/Eris Games/...`); así se distinguen las extensiones
+compartidas (`.bin`, `.dsk`, `.rom`, `.zip`). Fuera de esas carpetas solo
+cuentan las extensiones inequívocas; las que van entre paréntesis abajo solo valen dentro de la carpeta de la consola.
+
+| Consola | Nombres de carpeta | Extensiones | Núcleos (gana el primero que exista) |
+|---|---|---|---|
+| Game Boy / Color | GB · GameBoy · GBC · Game Boy Color | `.gb` `.gbc` `.sgb` | `gearboy`, `tgbdual`, `sameboy`, `gambatte` |
+| Game Boy Advance | GBA · Game Boy Advance | `.gba` | `gpsp`, `mgba`, `vba_next`, `vbam` |
+| NES / Famicom | NES · FC · Famicom · FDS | `.nes` `.fds` `.unf` | `fceumm`, `quicknes`, `nestopia` |
+| Super Nintendo | SNES · SFC · Super Famicom | `.smc` `.sfc` `.swc` `.fig` | `snes9x2005`, `snes9x2005_plus` |
+| Mega Drive / Genesis | MD · Mega Drive · Genesis | `.md` `.gen` `.smd` (+ `.bin`) | `picodrive` |
+| Master System / SG-1000 | SMS · Master System · SG1000 | `.sms` `.sg` (+ `.bin`) | `picodrive`, `gearsystem`, `smsplus` |
+| Game Gear | GG · Game Gear | `.gg` | `picodrive`, `gearsystem`, `smsplus` |
+| PC Engine / TurboGrafx-16 | PCE · PC Engine · TG16 · TurboGrafx | `.pce` `.sgx` | `mednafen_pce_fast`, `mednafen_pce` |
+| Neo Geo Pocket / Color | NGP · NGPC · Neo Geo Pocket | `.ngp` `.ngc` | `race`, `mednafen_ngp` |
+| WonderSwan / Color | WS · WSC · WonderSwan | `.ws` `.wsc` | `mednafen_wswan` |
+| Atari Lynx | Lynx | `.lnx` | `handy`, `mednafen_lynx` |
+| Atari 7800 | 7800 · Atari7800 | `.a78` | `prosystem` |
+| ColecoVision | Coleco · ColecoVision | `.col` `.cv` (+ `.rom` `.bin`) | `gearcoleco` |
+| MSX / MSX2 | MSX · MSX2 | `.mx1` `.mx2` (+ `.rom` `.dsk` `.cas`) | `fmsx`, `bluemsx` |
+| ZX Spectrum | ZX · Spectrum · ZX Spectrum | `.tzx` `.z80` `.szx` `.trd` (+ `.tap` `.sna` `.dsk`) | `fuse` |
+| Amstrad CPC | CPC · Amstrad | `.cdt` (+ `.dsk` `.sna`) | `crocods` |
+| Commodore 64 | C64 · Commodore | `.d64` `.t64` `.prg` `.crt` | `frodo` |
+| Arcade (MAME 2003) | Arcade · MAME | solo `.zip` | `mame2003_plus`, `mame2003` |
+| PICO-8 | PICO8 | `.p8` `.p8.png` | `retro8` |
+| WASM-4 | WASM4 | `.wasm` | `wasm4` |
+
+1. Instala RetroArch PSP en `PSP/GAME/RetroArch/` con los núcleos que quieras
+   en `CORES/` (el paquete oficial trae todos los de arriba). Orbit busca en
+   cualquier `PSP/GAME/*/CORES`. Para forzar un núcleo añade
+   `core_<id>=<ruta>` a `orbit.cfg`, con el id de `src/systems.c` (`gb`, `gba`,
+   `nes`, `snes`, `md`, `sms`, `gg`, `pce`, `ngp`, `ws`, `lynx`, `a7800`,
+   `coleco`, `msx`, `zx`, `cpc`, `c64`, `arcade`, `pico8`, `wasm4`), p. ej.
    `core_gba=ms0:/PSP/GAME/RetroArch/CORES/gpsp_libretro.PBP`.
-2. Copia las ROMs **descomprimidas** a `ROMS/`.
-3. Carátulas (opcional), con el mismo nombre que la ROM:
+   `gambatte` queda como último recurso para GB: en la PSP Go (RetroArch
+   1.22.2) reinicia la consola al arrancar un juego.
+2. Copia las ROMs a `ROMS/`, mejor descomprimidas. Los `.zip` solo cuentan
+   dentro de la carpeta de una consola; los de arcade deben ser de MAME 2003
+   (0.78).
+3. Algunos núcleos necesitan BIOS en `PSP/RETROARCH/SYSTEM` (Lynx,
+   ColecoVision, MSX, entre otros): mira la página del núcleo en
+   docs.libretro.com.
+4. Carátulas (opcional), con el mismo nombre que la ROM:
    `boxart/<nombre>.png` (o `Named_Boxarts/`, o junto a la ROM) para el
    carrusel, y `snap/<nombre>.png` (o `Named_Snaps/`) para la ficha. Valen los
    packs de miniaturas de libretro tal cual; imágenes grandes se reducen solas
    (máx. 2048 px, 2 MB). Sin carátula se dibuja una tarjeta con el color de la
-   consola.
+   consola. Un cartucho `.p8.png` de PICO-8 es su propia carátula.
+
+De momento solo Game Boy, Game Boy Color y Game Boy Advance se han probado en
+una PSP Go real; el resto de núcleos son los que RetroArch publica para PSP y
+cómo van depende de cada uno.
 
 El título sale del nombre del archivo sin etiquetas (`(Europe)`, `[!]`,
 numeración); la región, de esas etiquetas o del código GBA. Un `.gb` con
 cabecera de color cuenta como GBC. La ficha muestra la última partida de
-RetroArch (`PSP/RETROARCH/SAVEFILES/*.srm` o `SAVESTATES/*.state`).
+RetroArch (`PSP/RETROARCH/SAVEFILES/**.srm` o `SAVESTATES/**.state`, de
+cualquier carpeta de núcleo).
 
 ## Reloj con la tapa cerrada (PSP Go)
 

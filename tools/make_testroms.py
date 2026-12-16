@@ -1,4 +1,4 @@
-"""Fake GB/GBA ROMs (invented titles) + box art / snaps for testing Orbit.
+"""Fake ROMs for every console (invented titles) (invented titles) + box art / snaps for testing Orbit.
 
 usage: make_testroms.py <memstick_dir>   (run after make_testdata.py)
 """
@@ -46,4 +46,21 @@ for folder, name, data, pal, box, snap in roms:
         art(os.path.join(d, "boxart", base + ".png"), (900, 860), pal[0], pal[1], base.split(" (")[0])
     if snap:
         art(os.path.join(d, "snap", base + ".png"), (240, 160) if name.endswith("gba") else (160, 144), pal[1], pal[0], "snap")
+# Other consoles: content does not matter, the folder or extension decides.
+blank = bytes(0x4000)
+others = [
+    ("NES", "Pixel Plumber Quest (USA).nes"), ("NES/Homebrew", "Lantern Cave.nes"),
+    ("SNES", "Sky Courier (Europe).sfc"), ("Mega Drive", "Turbo Hedge Run (Europe).bin"),
+    ("Mega Drive", "Neon Brawler (USA).md"), ("Master System", "Castle of Echoes (Europe).sms"),
+    ("Game Gear", "Pocket Rally (Japan).gg"), ("PCE", "Star Lancer (Japan).pce"),
+    ("NGPC", "Card Duel Pocket (World).ngc"), ("WonderSwan", "Swan Puzzle (Japan).ws"),
+    ("Lynx", "Desert Strike Kid (USA).lnx"), ("MSX", "Ninja Lab.rom"), ("ZX Spectrum", "Manic Mole.tzx"),
+    ("Arcade", "dkong3.zip"), ("PICO8", "celeste-ish.p8.png"), ("", "Loose Cart (Europe).sms"),
+]
+for folder, name in others:
+    d = os.path.join(MS, "ROMS", folder)
+    os.makedirs(d, exist_ok=True)
+    open(os.path.join(d, name), "wb").write(blank)
+# A file the scanner must ignore: .bin outside a console folder.
+open(os.path.join(MS, "ROMS", "stray.bin"), "wb").write(blank)
 print("roms ready")
