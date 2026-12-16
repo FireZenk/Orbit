@@ -1,267 +1,268 @@
-# Orbit — launcher moderno para PSP / PSP Go
+# Orbit — a modern launcher for PSP / PSP Go
 
 [![Build](https://github.com/FireZenk/Orbit/actions/workflows/build.yml/badge.svg)](https://github.com/FireZenk/Orbit/actions/workflows/build.yml)
 [![Release](https://img.shields.io/github/v/release/FireZenk/Orbit)](https://github.com/FireZenk/Orbit/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
+**English** · [Español](README.es.md)
+
 ![Orbit](docs/screenshot.png)
 
-Lanzador homebrew rápido que sustituye la navegación por el XMB para jugar:
-carrusel horizontal animado, fondos dinámicos generados a partir de la carátula
-de cada juego (PIC1/ICON0 desenfocado y en movimiento, Ken Burns sobre el arte,
-partículas teñidas con el color dominante) y arranque directo vía CFW.
-Suena: efectos de navegación sintetizados y el fragmento de banda sonora de
-cada juego (`SND0.AT3`, como el XMB) cuando te paras sobre él.
+A fast homebrew launcher that replaces the XMB for playing games: an animated
+horizontal carousel, dynamic backgrounds built from each game's artwork
+(blurred, moving PIC1/ICON0, Ken Burns over the art, particles tinted with the
+dominant colour) and direct boot through the CFW.
+It sounds too: synthesised navigation effects and each game's soundtrack
+snippet (`SND0.AT3`, like the XMB) when you stop on it.
 
-![Ficha](docs/info.png)
+![Info sheet](docs/info.png)
 
-## Qué lee
+## What it reads
 
-| Formato | Ruta | Arranque |
+| Format | Path | Boot |
 |---|---|---|
-| ISO / CSO (v1) | `ms0:/ISO`, `ef0:/ISO` (+1 nivel de subcarpetas, excepto `VIDEO`) | Inferno, apitype UMDEMU |
-| EBOOT PSN (`EG`) | `*/PSP/GAME/*/EBOOT.PBP` | NP9660/UMD |
+| ISO / CSO (v1) | `ms0:/ISO`, `ef0:/ISO` (+1 level of subfolders, except `VIDEO`) | Inferno, apitype UMDEMU |
+| PSN EBOOT (`EG`) | `*/PSP/GAME/*/EBOOT.PBP` | NP9660/UMD |
 | PS1 / POPS (`ME`) | `*/PSP/GAME/*/EBOOT.PBP` | POPS |
 | Homebrew (`MG`) | `*/PSP/GAME/*/EBOOT.PBP` | MS2 / EF2 |
-| Game Boy / Color (`.gb`, `.gbc`) | `*/ROMS/**` (hasta 2 niveles) | RetroArch · Gearboy |
-| Game Boy Advance (`.gba`) | `*/ROMS/**` (hasta 2 niveles) | RetroArch · gpSP |
+| Game Boy / Color (`.gb`, `.gbc`) | `*/ROMS/**` (up to 2 levels) | RetroArch · Gearboy |
+| Game Boy Advance (`.gba`) | `*/ROMS/**` (up to 2 levels) | RetroArch · gpSP |
 
-`ef0:` es la memoria interna de la PSP Go; `ms0:` la tarjeta M2.
+`ef0:` is the PSP Go internal storage; `ms0:` is the M2 card.
 
-## Controles
+## Controls
 
-| Botón | Acción |
+| Button | Action |
 |---|---|
-| ←/→ (o stick) | Mover (mantener = scroll acelerado) |
-| ↑/↓ | Saltar a la letra anterior/siguiente (en *Recientes*, *Añadidos* y *Continuar*: ±5) |
-| L / R | Pestaña: Continuar · Todos · PSP · PS1 · GB · GBA · Homebrew · Favoritos (las de consolas sin juegos se ocultan; la barra se desplaza si no caben) |
-| ○ | Ficha del juego: PIC0, región, tamaño, última partida guardada |
-| ✕ | Jugar |
-| START | Opciones. Del juego: favorito, velocidad de CPU, plugins, renombrar, ocultar, borrar. De Orbit: conexión USB, fondo (antes en SELECT), orden, sonidos, música, mostrar ocultos, reloj, modo noche, idioma; espacio libre |
-| △ | Marcar/desmarcar favorito |
-| □ | Orden: A-Z · Recientes (jugados) · Añadidos |
-| SELECT | Buscar (teclado del sistema) |
-| HOME / PS | Salir al XMB (también con el plugin) |
+| ←/→ (or stick) | Move (hold = accelerated scroll) |
+| ↑/↓ | Jump to the previous/next letter (in *Recent*, *Added* and *Continue*: ±5) |
+| L / R | Tab: Continue · All · PSP · PS1 · GB · GBA · Homebrew · Favorites (consoles with no games are hidden; the bar scrolls when they don't fit) |
+| ○ | Game info: PIC0, region, size, last save |
+| ✕ | Play |
+| START | Options. Per game: favorite, CPU speed, plugins, rename, hide, delete. Orbit: USB connection, background, sort, sounds, music, show hidden, clock, night mode, language; free space |
+| △ | Toggle favorite |
+| □ | Sort: A-Z · Recent (played) · Added |
+| SELECT | Search (system keyboard) |
+| HOME / PS | Exit to the XMB (also with the plugin) |
 
-*Continuar* muestra los 8 últimos juegos lanzados desde Orbit.
+*Continue* shows the last 8 games launched from Orbit.
 
-**Lo que el XMB no hace** (y Orbit sí):
-- **Buscar** (SELECT): escribe parte del nombre; da igual mayúsculas, tildes,
-  espacios o signos (`pokemon` encuentra *Pokémon*), y también vale el ID del
-  disco o el nombre original de un juego renombrado. Los resultados salen en
-  una pestaña «búsqueda» (L/R para salir); una búsqueda vacía la quita.
-- **Juegos nuevos**: Orbit apunta en `seen.txt` cuándo vio cada juego por
-  primera vez (la fecha del archivo no sirve: el ordenador la conserva al
-  copiar). Los copiados en los últimos 3 días y aún sin jugar llevan la
-  etiqueta *NUEVO*, el orden *Añadidos* los pone primero, y al volver de la
-  conexión USB se avisa de cuántos hay y se enfoca el último.
-- **Batería en %** junto al icono, y en el menú START el tiempo restante
-  (o *cargando* / *enchufada*).
-- **Títulos largos** completos: si no caben, se desplazan tras un momento
-  parado en el juego en vez de quedarse cortados.
-La velocidad de CPU por juego (Auto · 222 · 266 · 333 MHz) la aplica
-`orbitboot.prx` al arrancar el juego, así que necesita la línea en `game.txt`
-/ `pops.txt`; *Auto* deja la del CFW. Al aplicarla, el plugin deja en
-`cpu.log` la velocidad antes, justo después y a los 10 s de juego.
+**What the XMB doesn't do** (and Orbit does):
+- **Search** (SELECT): type part of the name; case, accents, spaces and
+  punctuation don't matter (`pokemon` finds *Pokémon*), and the disc ID or the
+  original name of a renamed game work too. Results show up in a "search" tab
+  (L/R to leave); an empty search removes it.
+- **New games**: Orbit records in `seen.txt` when it first saw each game (the
+  file date is useless: the computer keeps it when copying). Games copied in
+  the last 3 days and not yet played get a *NEW* badge, the *Added* sort puts
+  them first, and after a USB session Orbit tells you how many there are and
+  focuses the newest.
+- **Battery %** next to the icon, and the time left (or *charging* /
+  *plugged in*) in the START menu.
+- **Long titles** in full: if they don't fit, they scroll after a moment on
+  the game instead of being cut.
 
-**Plugins por juego.** PRO solo tiene una lista para todos los juegos
-(`seplugins/game.txt`, `pops.txt` en PS1). En *Opciones → Plugins* se
-enciende o apaga cada plugin para el juego enfocado (`*` = distinto del CFW);
-se guarda en `ORBIT/plugins.txt`. Justo antes de lanzarlo, Orbit copia la
-lista del CFW (`plugbak*.txt`) y la reescribe con esos cambios; al volver a
-Orbit (o si el arranque falla) deja la original. `orbitboot.prx` no aparece
-ni se toca nunca.
+**Per-game CPU speed** (Auto · 222 · 266 · 333 MHz) is applied by
+`orbitboot.prx` when the game starts, so it needs the line in `game.txt` /
+`pops.txt`; *Auto* keeps the CFW's. When it applies it, the plugin writes to
+`cpu.log` the speed before, right after and 10 s into the game.
 
-**Renombrar** abre el teclado del sistema; el nombre se guarda en
-`ORBIT/titles.txt` y dejarlo vacío vuelve al original. **Borrar** pide
-confirmación (✕ Borrar / ○ Cancelar) y elimina el ISO/CSO o la ROM, o la
-carpeta entera de `PSP/GAME/<juego>` en los EBOOT; las partidas guardadas
-se conservan.
+**Per-game plugins.** PRO only has one list for every game
+(`seplugins/game.txt`, `pops.txt` for PS1). In *Options → Plugins* you turn
+each plugin on or off for the focused game (`*` = differs from the CFW); it is
+saved in `ORBIT/plugins.txt`. Right before launching, Orbit backs up the CFW
+list (`plugbak*.txt`) and rewrites it with those changes; when you come back to
+Orbit (or if the launch fails) it restores the original. `orbitboot.prx` is
+never listed or touched.
 
-**Idioma**: español o inglés; *Del sistema* sigue el idioma de la PSP.
+**Rename** opens the system keyboard; the name is saved in `ORBIT/titles.txt`
+and leaving it empty restores the original. **Delete** asks for confirmation
+(✕ Delete / ○ Cancel) and removes the ISO/CSO or ROM, or the whole
+`PSP/GAME/<game>` folder for EBOOTs; save data is kept.
 
-**Conexión USB** (START → Orbit): la memoria de la PSP aparece en el ordenador
-sin salir al XMB (en la PSP Go, la interna `ef0:`; la M2 si la hay). Carga los
-drivers USB del firmware con kubridge, como el menú de ARK-4. Mientras está
-activa Orbit no toca la memoria (para la precarga y la música); al salir con ○
-vuelve a escanear y aparecen los juegos copiados. Expulsa la PSP en el
-ordenador antes de salir. Lo que devolvió cada paso queda en `usb.log`.
+**Language**: Spanish or English; *System* follows the PSP language.
 
-## Instalar en la PSP Go
+**USB connection** (START → Orbit): the PSP storage shows up on the computer
+without leaving to the XMB (on the PSP Go, the internal `ef0:`; the M2 card if
+present). It loads the firmware USB drivers with kubridge, like the ARK-4
+menu. While it is active Orbit doesn't touch the storage (preloading and music
+pause); leaving with ○ rescans and the copied games appear. Eject the PSP on
+the computer before leaving. What each step returned is logged in `usb.log`.
 
-1. Descarga `Orbit-<versión>.zip` de [Releases](https://github.com/FireZenk/Orbit/releases/latest)
-   (o el artefacto de la última build en [Actions](https://github.com/FireZenk/Orbit/actions)).
-2. Copia `PSP/GAME/ORBIT/EBOOT.PBP` del zip a la memoria interna (`ef0:`) o a
-   la tarjeta M2 (`ms0:`), en la misma ruta.
-3. Abre *Juego → Orbit* desde el XMB.
+## Install on the PSP Go
 
-La primera vez escanea todo y crea `cache.txt` en su carpeta; las siguientes
-arranca casi al instante. Guarda `orbit.cfg` (ajustes, último juego) y
-`meta.txt` (favoritos, última partida).
+1. Download `Orbit-<version>.zip` from [Releases](https://github.com/FireZenk/Orbit/releases/latest)
+   (or the artifact of the latest build in [Actions](https://github.com/FireZenk/Orbit/actions)).
+2. Copy `PSP/GAME/ORBIT/EBOOT.PBP` from the zip to the internal storage
+   (`ef0:`) or the M2 card (`ms0:`), at the same path.
+3. Open *Game → Orbit* from the XMB.
 
-Requiere CFW **ARK-4** o **PRO/PRO-C** (mismas NIDs de `SystemCtrlForUser`).
-Sin CFW muestra un aviso en vez de arrancar.
+The first run scans everything and creates `cache.txt` in its folder; after
+that it starts almost instantly. It stores `orbit.cfg` (settings, last game)
+and `meta.txt` (favorites, last played).
 
-## Emuladores: Game Boy y Game Boy Advance
+Requires **ARK-4** or **PRO/PRO-C** CFW (same `SystemCtrlForUser` NIDs).
+Without a CFW it shows a warning instead of booting games.
 
-Orbit lista las ROMs de `ms0:/ROMS` y `ef0:/ROMS` (cualquier estructura, p. ej.
-`ROMS/GBA`, `ROMS/GB/Eris Games`) y las abre con **RetroArch para PSP**: lanza
-directamente el núcleo (`<RetroArch>/CORES/<núcleo>_libretro.PBP`) pasándole la
-ROM, sin pasar por el menú de RetroArch. Al salir del emulador vuelves a Orbit
-(con el plugin `orbitboot.prx`).
+## Emulators: Game Boy and Game Boy Advance
 
-1. Instala RetroArch PSP en `PSP/GAME/RetroArch/` con los núcleos `gpsp`
-   (GBA) y `gearboy` (GB/GBC) en `CORES/`. Orbit busca en cualquier
-   `PSP/GAME/*/CORES`; también acepta `tgbdual`/`sameboy` y
-   `mgba`/`vba_next`. `gambatte` queda como último recurso: en la PSP Go
-   (RetroArch 1.22.2) reinicia la consola al arrancar un juego. Se puede forzar uno en `orbit.cfg`:
+Orbit lists the ROMs in `ms0:/ROMS` and `ef0:/ROMS` (any layout, e.g.
+`ROMS/GBA`, `ROMS/GB/Eris Games`) and opens them with **RetroArch for PSP**: it
+launches the core directly (`<RetroArch>/CORES/<core>_libretro.PBP`) passing it
+the ROM, skipping the RetroArch menu. Leaving the emulator brings you back to
+Orbit (with the `orbitboot.prx` plugin).
+
+1. Install RetroArch PSP in `PSP/GAME/RetroArch/` with the `gpsp` (GBA) and
+   `gearboy` (GB/GBC) cores in `CORES/`. Orbit looks in any
+   `PSP/GAME/*/CORES`; it also accepts `tgbdual`/`sameboy` and
+   `mgba`/`vba_next`. `gambatte` is the last resort: on the PSP Go
+   (RetroArch 1.22.2) it reboots the console when starting a game. You can
+   force one in `orbit.cfg`:
    `core_gba=ms0:/PSP/GAME/RetroArch/CORES/gpsp_libretro.PBP`.
-2. Copia las ROMs **descomprimidas** a `ROMS/`.
-3. Carátulas (opcional), con el mismo nombre que la ROM:
-   `boxart/<nombre>.png` (o `Named_Boxarts/`, o junto a la ROM) para el
-   carrusel, y `snap/<nombre>.png` (o `Named_Snaps/`) para la ficha. Valen los
-   packs de miniaturas de libretro tal cual; imágenes grandes se reducen solas
-   (máx. 2048 px, 2 MB). Sin carátula se dibuja una tarjeta con el color de la
-   consola.
+2. Copy the **uncompressed** ROMs to `ROMS/`.
+3. Artwork (optional), with the same name as the ROM:
+   `boxart/<name>.png` (or `Named_Boxarts/`, or next to the ROM) for the
+   carousel, and `snap/<name>.png` (or `Named_Snaps/`) for the info sheet.
+   libretro thumbnail packs work as is; large images are scaled down
+   automatically (max. 2048 px, 2 MB). Without artwork a card in the console's
+   colour is drawn.
 
-El título sale del nombre del archivo sin etiquetas (`(Europe)`, `[!]`,
-numeración); la región, de esas etiquetas o del código GBA. Un `.gb` con
-cabecera de color cuenta como GBC. La ficha muestra la última partida de
-RetroArch (`PSP/RETROARCH/SAVEFILES/*.srm` o `SAVESTATES/*.state`).
+The title comes from the file name without tags (`(Europe)`, `[!]`,
+numbering); the region from those tags or the GBA code. A `.gb` with a colour
+header counts as GBC. The info sheet shows the last RetroArch save
+(`PSP/RETROARCH/SAVEFILES/*.srm` or `SAVESTATES/*.state`).
 
-## Reloj con la tapa cerrada (PSP Go)
+## Closed-slider clock (PSP Go)
 
-Al cerrar el slider, Orbit pasa a un reloj a juego: dígitos trazados a mano
-que se reescriben al cambiar el minuto, una "luna" que da una vuelta de órbita
-por minuto, fecha y batería, sobre los colores del juego enfocado. Mientras
-está cerrado baja la CPU a 222 MHz y dibuja a 30 fps. Al abrir vuelve al
-carrusel.
+When you close the slider, Orbit switches to a matching clock: hand-drawn
+digits that redraw themselves when the minute changes, a "moon" that orbits
+once per minute, date and battery, over the focused game's colours. While
+closed it lowers the CPU to 222 MHz and draws at 30 fps. Opening it goes back
+to the carousel.
 
-| Trazos | Analógico |
+| Strokes | Analog |
 |---|---|
-| ![Trazos](docs/clock.png) | ![Analógico](docs/clock-analog.png) |
+| ![Strokes](docs/clock.png) | ![Analog](docs/clock-analog.png) |
 | **Flip** | **Minimal** |
 | ![Flip](docs/clock-flip.png) | ![Minimal](docs/clock-minimal.png) |
 
-**Modo noche** (Opciones): de 22 a 7 h, o siempre, el reloj pasa a tonos
-cálidos, baja el brillo y quita las partículas.
+**Night mode** (Options): from 22:00 to 07:00, or always, the clock switches
+to warm tones, lowers the brightness and drops the particles.
 
-Con la tapa cerrada: **L / R** cambia de estilo. Enchufada, muestra una barra
-de energía y el aviso de carga completa. Tras 2 minutos sin tocar L/R la
-pantalla se funde a negro y apaga la retroiluminación (L/R o abrir la
-despiertan).
+With the slider closed: **L / R** changes the style. When plugged in, it shows
+a charge bar and a full-charge notice. After 2 minutes without touching L/R
+the screen fades to black and turns off the backlight (L/R or opening wakes
+it up).
 
-El estado del slider solo lo ve el kernel: `kmod/orbitctl.prx` (va incrustado
-en el EBOOT) se extrae junto a Orbit y se carga con kubridge del CFW. Sin CFW
-o en otros modelos no hace nada.
+Only the kernel can see the slider state: `kmod/orbitctl.prx` (embedded in the
+EBOOT) is extracted next to Orbit and loaded with the CFW's kubridge. Without
+a CFW or on other models it does nothing.
 
-Para probarlo en un emulador: `make DEMO_SLIDE=1`; SELECT simula cerrar/abrir y
-la pantalla se apaga a los 12 s.
+To try it in an emulator: `make DEMO_SLIDE=1`; SELECT simulates closing/opening
+and the screen turns off after 12 s.
 
-## Sustituir el XMB (volver a Orbit al salir de un juego)
+## Replace the XMB (return to Orbit when leaving a game)
 
-`plugin/orbitboot.prx` es un plugin VSH: cada vez que arranca el XMB (activar
-el CFW, salir de un juego…) abre Orbit en su lugar.
+`plugin/orbitboot.prx` is a VSH plugin: every time the XMB starts (enabling
+the CFW, leaving a game…) it opens Orbit instead.
 
-1. Copia `plugin/orbitboot.prx` (en el zip de la Release: `seplugins/orbitboot.prx`)
-   a `ef0:/seplugins/orbitboot.prx`.
-2. Añade esta línea a `ef0:/seplugins/vsh.txt`, `game.txt` y `pops.txt`
-   (créalos si no existen):
+1. Copy `plugin/orbitboot.prx` (in the Release zip: `seplugins/orbitboot.prx`)
+   to `ef0:/seplugins/orbitboot.prx`.
+2. Add this line to `ef0:/seplugins/vsh.txt`, `game.txt` and `pops.txt`
+   (create them if they don't exist):
    ```
    ef0:/seplugins/orbitboot.prx 1
    ```
-3. En el menú de recuperación de PRO, comprueba que los plugins VSH están activados.
+3. In the PRO recovery menu, check that VSH plugins are enabled.
 
-Para ir al XMB:
-- **HOME → Sí** dentro de Orbit: deja `xmb.flag` y el plugin deja pasar al XMB una vez.
-- Mantener **L** mientras arranca el XMB: salta Orbit esa vez.
-- Mantener **R** mientras arranca el XMB: PRO no carga ningún plugin VSH (rescate).
+To get to the XMB:
+- **HOME → Yes** inside Orbit: leaves `xmb.flag` and the plugin lets the XMB through once.
+- Hold **L** while the XMB starts: skips Orbit that time.
+- Hold **R** while the XMB starts: PRO loads no VSH plugin at all (rescue).
 
-En `vsh.txt` abre Orbit en lugar del XMB; en `game.txt` / `pops.txt` hace que
-«Salir del juego» (HOME) vaya directo a Orbit sin arrancar antes el XMB.
-Mantén **L** al salir del juego para ir al XMB. También aplica la velocidad
-de CPU elegida para el juego en el menú START.
+In `vsh.txt` it opens Orbit instead of the XMB; in `game.txt` / `pops.txt` it
+makes "Exit game" (HOME) go straight to Orbit without starting the XMB first.
+Hold **L** when leaving the game to go to the XMB. It also applies the CPU
+speed chosen for the game in the START menu.
 
-Al arrancar, Orbit pinta la lista guardada en `cache.txt` al instante y
-comprueba la memoria en segundo plano; si hay juegos nuevos o borrados, la
-lista se actualiza sola. Los iconos ya procesados se guardan en `icons/` y los
-sonidos generados en `sfx.bin` (bórralo para regenerarlos).
+On start, Orbit draws the list saved in `cache.txt` instantly and checks the
+storage in the background; if games were added or removed, the list updates
+itself. Processed icons are kept in `icons/` and generated sounds in `sfx.bin`
+(delete it to regenerate them).
 
-Tras comprobar la lista, Orbit prepara en segundo plano, juego a juego y solo
-mientras no te mueves, todo lo que necesita: icono (`icons/`), fondo ya
-desenfocado (`art/`, unos 280 KB por juego) y música SND0 copiada fuera del
-ISO/CSO (`snd/`). Así desde el primer recorrido nada se descomprime al vuelo.
-La música de los dos juegos vecinos se mantiene en RAM para que suene al
-llegar. Lo que pertenece a juegos que ya no están se borra, y al terminar deja
-`precache.log` con lo que ha generado y cuánto ha tardado.
-`boot.log` guarda los tiempos del último arranque.
+After checking the list, Orbit prepares in the background, game by game and
+only while you aren't moving, everything it needs: icon (`icons/`), pre-blurred
+background (`art/`, about 280 KB per game) and SND0 music copied out of the
+ISO/CSO (`snd/`). So from the first pass nothing is decompressed on the fly.
+The music of the two neighbouring games stays in RAM so it plays as soon as
+you arrive. Anything belonging to games that are gone is deleted, and when it
+finishes it writes `precache.log` with what it generated and how long it took.
+`boot.log` keeps the timings of the last start.
 
-Para desinstalar, borra la línea de los tres archivos o pon `0` en lugar de `1`.
+To uninstall, remove the line from the three files or change `1` to `0`.
 
-Compilar el plugin: `cd plugin && make`.
+## Build
 
-## Compilar
-
-Necesita el toolchain [pspdev](https://github.com/pspdev/pspdev) (incluye
-`libintrafont`, `libpng`, `zlib` y `kubridge`). En macOS con Homebrew en
-`/usr/local` (Intel) usa el build `pspdev-macos-*-intel-x86_64`; el ARM pide
-librerías en `/opt/homebrew`.
+Needs the [pspdev](https://github.com/pspdev/pspdev) toolchain (it includes
+`libintrafont`, `libpng`, `zlib` and `kubridge`). On macOS with Homebrew in
+`/usr/local` (Intel) use the `pspdev-macos-*-intel-x86_64` build; the ARM one
+expects libraries in `/opt/homebrew`.
 
 ```bash
 export PSPDEV=~/pspdev PATH=~/pspdev/bin:$PATH
-make                 # EBOOT.PBP (recompila kmod/orbitctl.prx si cambia)
+make                 # EBOOT.PBP (rebuilds kmod/orbitctl.prx when it changes)
 make -C plugin       # plugin/orbitboot.prx
 ```
 
-O con Docker, sin instalar nada:
+Or with Docker, nothing to install:
 
 ```bash
 docker run --rm -v "$PWD":/src -w /src pspdev/pspdev:latest sh -c "make -C plugin && make"
 ```
 
-Cada push a `main` compila en GitHub Actions; un tag `vX.Y` publica una
-Release con el zip listo para copiar (`PSP/GAME/ORBIT/EBOOT.PBP` +
+Every push to `main` builds in GitHub Actions; a `vX.Y` tag publishes a
+Release with a ready-to-copy zip (`PSP/GAME/ORBIT/EBOOT.PBP` +
 `seplugins/orbitboot.prx`).
 
-`tools/make_assets.py` regenera el icono/fondo del propio launcher.
+`tools/make_assets.py` regenerates the launcher's own icon/background.
 
-## Probar en PPSSPP
+## Test in PPSSPP
 
 ```bash
-python3 tools/make_testdata.py /tmp/orbit-ms   # juegos de prueba inventados (ISO, CSO, PSN, PS1, homebrew)
+python3 tools/make_testdata.py /tmp/orbit-ms   # made-up test games (ISO, CSO, PSN, PS1, homebrew)
 mkdir -p /tmp/orbit-ms/PSP/GAME/ORBIT && cp EBOOT.PBP /tmp/orbit-ms/PSP/GAME/ORBIT/
 /Applications/PPSSPPSDL.app/Contents/MacOS/PPSSPPSDL --memstick=/tmp/orbit-ms \
   --nand=/Applications/PPSSPPSDL.app/Contents/Resources/assets /tmp/orbit-ms/PSP/GAME/ORBIT/EBOOT.PBP
 ```
 
-`--nand` hace falta para que el emulador encuentre las fuentes de `flash0`.
-En PPSSPP no hay CFW: todo funciona salvo arrancar juegos.
-Teclas por defecto: ✕=Z, △=S, □=A, L=Q, R=W, SELECT=Enter, START=Espacio.
+`--nand` is needed so the emulator finds the `flash0` fonts.
+PPSSPP has no CFW: everything works except launching games.
+Default keys: ✕=Z, △=S, □=A, L=Q, R=W, SELECT=Enter, START=Space.
 
-## Estructura
+## Layout
 
 ```
-src/main.c     arranque, callbacks, CPU a 333 MHz
-src/ui.c       carrusel, fondos, barras, entrada, animaciones
-src/gfx.c      render GU (2D), 9-slice redondeado, glows, texto intraFont
-src/image.c    PNG → textura, esquinas redondeadas, blur ambiental, color de acento
-src/loader.c   hilo de escaneo + carga asíncrona de iconos/arte alrededor del foco
-src/games.c    escaneo ms0/ef0, PARAM.SFO, PBP, caché
-src/iso.c      lector ISO9660 + CSO v1 (deflate)
-src/launch.c   arranque vía sctrlKernelLoadExecVSHWithApitype
-src/sctrl.S    imports SystemCtrlForUser
-src/clockface.c dígitos del reloj (trazos + animación)
-src/slide.c    estado del slider vía kmod/orbitctl.prx
-src/osk.c      teclado en pantalla del sistema (renombrar)
-src/plugins.c  plugins por juego (reescribe game.txt/pops.txt y lo restaura)
-src/usb.c      modo USB (drivers usbstor* del firmware vía kubridge)
+src/main.c      startup, callbacks, CPU at 333 MHz
+src/ui.c        carousel, backgrounds, bars, input, animations
+src/gfx.c       GU rendering (2D), rounded 9-slice, glows, intraFont text
+src/image.c     PNG → texture, rounded corners, ambient blur, accent colour
+src/loader.c    scan thread + async icon/art loading around the focus
+src/games.c     ms0/ef0 scan, PARAM.SFO, PBP, cache
+src/iso.c       ISO9660 + CSO v1 (deflate) reader
+src/launch.c    boot via sctrlKernelLoadExecVSHWithApitype
+src/sctrl.S     SystemCtrlForUser imports
+src/clockface.c clock digits (strokes + animation)
+src/slide.c     slider state via kmod/orbitctl.prx
+src/osk.c       system on-screen keyboard (rename, search)
+src/plugins.c   per-game plugins (rewrites game.txt/pops.txt and restores it)
+src/usb.c       USB mode (firmware usbstor* drivers via kubridge)
 ```
 
-## Pendiente / ideas
+## To do / ideas
 
-- Probar arranque real en ARK-4 y PRO-C (en emulador solo se valida la UI).
-- ZSO/DAX, UMD físico (la PSP Go no tiene), sonidos de navegación, búsqueda.
+- Test real booting on ARK-4 and PRO-C (the emulator only validates the UI).
+- ZSO/DAX, physical UMD (the PSP Go has none). See [ROADMAP.md](ROADMAP.md) (Spanish).
 
-## Licencia
+## License
 
 [MIT](LICENSE) © 2026 Jorge Garrido

@@ -27,7 +27,7 @@ jobs:
           mkdir -p dist/PSP/GAME/ORBIT dist/seplugins
           cp EBOOT.PBP dist/PSP/GAME/ORBIT/
           cp plugin/orbitboot.prx dist/seplugins/
-          cp README.md LICENSE dist/
+          cp README.md README.es.md LICENSE dist/
 
       - uses: actions/upload-artifact@v7
         with:
