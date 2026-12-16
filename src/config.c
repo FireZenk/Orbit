@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 Config g_cfg;
 static char g_dir[256] = "ms0:/PSP/GAME/ORBIT";
@@ -42,7 +43,7 @@ void config_load(void)
         *eq = 0;
         const char *k = l, *v = eq + 1;
         if (!strcmp(k, "background")) g_cfg.bg_mode = atoi(v) % 3;
-        else if (!strcmp(k, "sort")) g_cfg.sort_mode = atoi(v) % 2;
+        else if (!strcmp(k, "sort")) g_cfg.sort_mode = atoi(v) % 3;
         else if (!strcmp(k, "category")) g_cfg.category = old_tab(atoi(v) + 1);   /* before the Continuar tab */
         else if (!strcmp(k, "tab")) g_cfg.category = old_tab(atoi(v));             /* before GB / GBA */
         else if (!strcmp(k, "tabs")) g_cfg.category = atoi(v);
@@ -188,6 +189,60 @@ void meta_save(void)
     path_in_dir(p, sizeof(p), "meta.txt");
     file_write_all(p, buf, n);
     xfree(buf);
+}
+
+/* seen.txt: "<unix time>\t<path>" per line, the moment Orbit first listed
+ * each game. Only ever appended to: a game whose card is out for a while
+ * keeps its date when it comes back. */
+int seen_apply(void)
+{
+    char p[300];
+    path_in_dir(p, sizeof(p), "seen.txt");
+    int size = 0;
+    char *txt = file_read_all(p, &size);
+    int first = !txt;
+    for (int i = 0; i < g_games.count; i++) g_games.items[i].added = 0;
+    if (txt) {
+        char *copy = xmalloc(size + 1);
+        if (copy) {
+            memcpy(copy, txt, size);
+            copy[size] = 0;
+            char *save = NULL;
+            for (char *l = strtok_r(copy, "\r\n", &save); l; l = strtok_r(NULL, "\r\n", &save)) {
+                char *t = strchr(l, '\t');
+                if (!t) continue;
+                *t = 0;
+                for (int i = 0; i < g_games.count; i++) {
+                    Game *g = &g_games.items[i];
+                    if (!g->added && strcmp(g->path, t + 1) == 0) { g->added = strtoul(l, NULL, 10); break; }
+                }
+            }
+            xfree(copy);
+        }
+    }
+
+    u32 now = (u32)time(NULL);
+    if (now < 2) now = 2;
+    int fresh = 0, extra = 0;
+    for (int i = 0; i < g_games.count; i++)
+        if (!g_games.items[i].added && !g_games.items[i].deleted) extra += strlen(g_games.items[i].path) + 14;
+    if (!extra) { xfree(txt); return 0; }
+    char *buf = xmalloc(size + extra + 1);
+    if (!buf) { xfree(txt); return 0; }
+    int n = 0;
+    if (txt) { memcpy(buf, txt, size); n = size; }
+    if (n && buf[n - 1] != '\n') buf[n++] = '\n';
+    for (int i = 0; i < g_games.count; i++) {
+        Game *g = &g_games.items[i];
+        if (g->added || g->deleted) continue;
+        g->added = first ? 1 : now;   /* first run: the library was already there */
+        if (!first) fresh++;
+        n += snprintf(buf + n, size + extra + 1 - n, "%lu\t%s\n", (unsigned long)g->added, g->path);
+    }
+    file_write_all(p, buf, n);
+    xfree(buf);
+    xfree(txt);
+    return fresh;
 }
 
 void cpu_request(int cpu)

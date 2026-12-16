@@ -1,6 +1,13 @@
+# build output
 *.o
 *.elf
 *.prx
 PARAM.SFO
+EBOOT.PBP
+
+# prebuilt kernel modules kept in the repo
 !plugin/orbitboot.prx
 !kmod/orbitctl.prx
+
+# macOS
+.DS_Store

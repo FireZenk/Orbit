@@ -1,5 +1,9 @@
 # Orbit — launcher moderno para PSP / PSP Go
 
+[![Build](https://github.com/FireZenk/Orbit/actions/workflows/build.yml/badge.svg)](https://github.com/FireZenk/Orbit/actions/workflows/build.yml)
+[![Release](https://img.shields.io/github/v/release/FireZenk/Orbit)](https://github.com/FireZenk/Orbit/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 ![Orbit](docs/screenshot.png)
 
 Lanzador homebrew rápido que sustituye la navegación por el XMB para jugar:
@@ -70,9 +74,11 @@ ordenador antes de salir. Lo que devolvió cada paso queda en `usb.log`.
 
 ## Instalar en la PSP Go
 
-1. Copia `EBOOT.PBP` a `PSP/GAME/ORBIT/EBOOT.PBP` en la memoria interna
-   (`ef0:`) o en la tarjeta M2 (`ms0:`).
-2. Abre *Juego → Orbit* desde el XMB.
+1. Descarga `Orbit-<versión>.zip` de [Releases](https://github.com/FireZenk/Orbit/releases/latest)
+   (o el artefacto de la última build en [Actions](https://github.com/FireZenk/Orbit/actions)).
+2. Copia `PSP/GAME/ORBIT/EBOOT.PBP` del zip a la memoria interna (`ef0:`) o a
+   la tarjeta M2 (`ms0:`), en la misma ruta.
+3. Abre *Juego → Orbit* desde el XMB.
 
 La primera vez escanea todo y crea `cache.txt` en su carpeta; las siguientes
 arranca casi al instante. Guarda `orbit.cfg` (ajustes, último juego) y
@@ -142,7 +148,8 @@ la pantalla se apaga a los 12 s.
 `plugin/orbitboot.prx` es un plugin VSH: cada vez que arranca el XMB (activar
 el CFW, salir de un juego…) abre Orbit en su lugar.
 
-1. Copia `plugin/orbitboot.prx` a `ef0:/seplugins/orbitboot.prx`.
+1. Copia `plugin/orbitboot.prx` (en el zip de la Release: `seplugins/orbitboot.prx`)
+   a `ef0:/seplugins/orbitboot.prx`.
 2. Añade esta línea a `ef0:/seplugins/vsh.txt`, `game.txt` y `pops.txt`
    (créalos si no existen):
    ```
@@ -180,14 +187,26 @@ Compilar el plugin: `cd plugin && make`.
 
 ## Compilar
 
-Necesita el toolchain [pspdev](https://github.com/pspdev/pspdev) en `~/pspdev`.
-En este Mac (Homebrew Intel en `/usr/local`) funciona el build
-`pspdev-macos-15-intel-x86_64`; el ARM pide librerías en `/opt/homebrew`.
+Necesita el toolchain [pspdev](https://github.com/pspdev/pspdev) (incluye
+`libintrafont`, `libpng`, `zlib` y `kubridge`). En macOS con Homebrew en
+`/usr/local` (Intel) usa el build `pspdev-macos-*-intel-x86_64`; el ARM pide
+librerías en `/opt/homebrew`.
 
 ```bash
 export PSPDEV=~/pspdev PATH=~/pspdev/bin:$PATH
-make
+make                 # EBOOT.PBP (recompila kmod/orbitctl.prx si cambia)
+make -C plugin       # plugin/orbitboot.prx
 ```
+
+O con Docker, sin instalar nada:
+
+```bash
+docker run --rm -v "$PWD":/src -w /src pspdev/pspdev:latest sh -c "make -C plugin && make"
+```
+
+Cada push a `main` compila en GitHub Actions; un tag `vX.Y` publica una
+Release con el zip listo para copiar (`PSP/GAME/ORBIT/EBOOT.PBP` +
+`seplugins/orbitboot.prx`).
 
 `tools/make_assets.py` regenera el icono/fondo del propio launcher.
 
@@ -227,3 +246,7 @@ src/usb.c      modo USB (drivers usbstor* del firmware vía kubridge)
 
 - Probar arranque real en ARK-4 y PRO-C (en emulador solo se valida la UI).
 - ZSO/DAX, UMD físico (la PSP Go no tiene), sonidos de navegación, búsqueda.
+
+## Licencia
+
+[MIT](LICENSE) © 2026 Jorge Garrido

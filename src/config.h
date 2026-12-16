@@ -5,7 +5,7 @@
 
 typedef struct {
     int  bg_mode;        /* 0 dynamic art, 1 ambient, 2 minimal */
-    int  sort_mode;      /* 0 A-Z, 1 recent */
+    int  sort_mode;      /* 0 A-Z, 1 recently played, 2 recently added */
     int  category;       /* tab index (0 = Continuar) */
     int  clock_style;    /* closed-slider clock: 0 strokes, 1 analog, 2 flip, 3 minimal */
     int  sounds;         /* navigation sounds on/off */
@@ -30,6 +30,10 @@ void config_save(void);
 void meta_preload(void);
 void meta_apply(void);
 void meta_save(void);
+/* When each game first showed up (seen.txt): fills Game.added and stamps the
+ * ones never listed before. Returns how many are new (0 the first time, when
+ * the whole library counts as already there). */
+int  seen_apply(void);
 /* Custom display title (titles.txt); NULL or "" goes back to the scanned one. */
 void title_set(Game *g, const char *title);
 /* Tell orbitboot.prx the CPU clock for the game about to start (CPU_AUTO
