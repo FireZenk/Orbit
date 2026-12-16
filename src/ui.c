@@ -36,10 +36,14 @@
 #define WHITE RGBA(255, 255, 255, 255)
 #define SHADOW RGBA(0, 0, 0, 150)
 
-enum { CAT_RECENT, CAT_ALL, CAT_PSP, CAT_PS1, CAT_GB, CAT_GBA, CAT_HOMEBREW, CAT_FAVORITES, CAT_COUNT };
-static const char *k_cat_es[CAT_COUNT] = { "Continuar", "Todos", "PSP", "PS1", "GB", "GBA", "Homebrew", "Favoritos" };
-static const char *k_cat_en[CAT_COUNT] = { "Continue", "All", "PSP", "PS1", "GB", "GBA", "Homebrew", "Favorites" };
-#define CAT_NAME(i) TR(k_cat_es[i], k_cat_en[i])
+/* CAT_SEARCH is last so the saved tab numbers of the others never move; it
+ * only shows while there is a search. */
+enum { CAT_RECENT, CAT_ALL, CAT_PSP, CAT_PS1, CAT_GB, CAT_GBA, CAT_HOMEBREW, CAT_FAVORITES, CAT_SEARCH, CAT_COUNT };
+static const char *k_cat_es[CAT_COUNT] = { "Continuar", "Todos", "PSP", "PS1", "GB", "GBA", "Homebrew", "Favoritos", "" };
+static const char *k_cat_en[CAT_COUNT] = { "Continue", "All", "PSP", "PS1", "GB", "GBA", "Homebrew", "Favorites", "" };
+static const char *cat_name(int i);
+#define CAT_NAME(i) cat_name(i)
+#define NEW_FOR (3 * 86400)       /* a game counts as new this long after it shows up */
 static const char *k_clock_es[4] = { "Trazos", "Analógico", "Flip", "Minimal" };
 static const char *k_clock_en[4] = { "Strokes", "Analog", "Flip", "Minimal" };
 #define CLOCK_NAME(i) TR(k_clock_es[i], k_clock_en[i])
@@ -52,7 +56,7 @@ static const char *k_clock_en[4] = { "Strokes", "Analog", "Flip", "Minimal" };
 static const char *k_bg_es[3] = { "Dinámico", "Ambiente", "Minimal" };
 static const char *k_bg_en[3] = { "Dynamic", "Ambient", "Minimal" };
 #define BG_NAME(i) TR(k_bg_es[i], k_bg_en[i])
-#define SORT_NAME(i) ((i) ? TR("Recientes", "Recent") : "A-Z")
+#define SORT_NAME(i) ((i) == 1 ? TR("Recientes", "Recent") : (i) == 2 ? TR("Añadidos", "Added") : "A-Z")
 
 /* ------------------------------------------------------------------- state */
 
@@ -84,6 +88,7 @@ static struct {
     float title_t;         /* 0..1 title transition */
     int   title_game;
     char  title_fit[256];
+    float title_full_w;    /* untruncated width, for the scrolling long titles */
 
     float tab_x, tab_w, tab_scroll;
     int   cat_n[CAT_COUNT]; /* games per console tab; empty ones are hidden */
@@ -92,6 +97,11 @@ static struct {
 
     char  toast[96];
     float toast_t;
+
+    char  query[64];       /* search (SELECT); its tab shows while not empty */
+    char  query_fold[64];
+    u32   now;             /* unix time, for the "new" badges */
+    int   usb_rescan;      /* the next list change comes from a USB session */
 
     int   launching;
     float launch_t;
@@ -196,12 +206,64 @@ static char title_letter(const Game *g)
     return '#';
 }
 
+/* Lower-case letters and digits only, accents dropped ("Pokémon: Edición"
+ * -> "pokemonedicion"), so a search ignores case, accents, spaces and
+ * punctuation. */
+static void fold(const char *s, char *out, int cap)
+{
+    static const char k_latin[] = "aaaaaaaceeeeiiiidnooooo ouuuuyts";   /* U+00C0..U+00DF, and +0x20 */
+    int n = 0;
+    for (const unsigned char *p = (const unsigned char *)s; *p && n < cap - 1; p++) {
+        unsigned c = *p;
+        if (c >= 'A' && c <= 'Z') c += 32;
+        if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) { out[n++] = (char)c; continue; }
+        if ((c == 0xC3) && p[1] >= 0x80 && p[1] <= 0xBF) {   /* U+00C0..U+00FF */
+            char m = k_latin[(p[1] - 0x80) & 31];
+            if (m != ' ') out[n++] = m;
+            p++;
+        }
+    }
+    out[n] = 0;
+}
+
+static int matches_query(const Game *g)
+{
+    if (!S.query_fold[0]) return 0;
+    char t[128];
+    fold(g->title, t, sizeof(t));
+    if (strstr(t, S.query_fold)) return 1;
+    if (g->orig_title[0]) {   /* renamed: the original name still finds it */
+        fold(g->orig_title, t, sizeof(t));
+        if (strstr(t, S.query_fold)) return 1;
+    }
+    fold(g->disc_id, t, sizeof(t));
+    return strstr(t, S.query_fold) != NULL;
+}
+
+/* Copied to Orbit in the last few days and never started from it. */
+static int is_new(const Game *g)
+{
+    return g->added > 1 && !g->last_played && S.now >= g->added && S.now - g->added < NEW_FOR;
+}
+
+static const char *cat_name(int i)
+{
+    static char buf[80];
+    if (i != CAT_SEARCH) return TR(k_cat_es[i], k_cat_en[i]);
+    char q[40];
+    text_fit(FONT_BOLD, 0.56f, 110.f, S.query, q, sizeof(q));
+    snprintf(buf, sizeof(buf), "\xC2\xAB%s\xC2\xBB", q);
+    return buf;
+}
+
 static int cmp_games(const void *a, const void *b)
 {
     const Game *ga = &g_games.items[*(const int *)a];
     const Game *gb = &g_games.items[*(const int *)b];
     if ((g_cfg.sort_mode == 1 || g_cfg.category == CAT_RECENT) && ga->last_played != gb->last_played)
         return ga->last_played > gb->last_played ? -1 : 1;
+    if (g_cfg.sort_mode == 2 && g_cfg.category != CAT_RECENT && ga->added != gb->added)
+        return ga->added > gb->added ? -1 : 1;
     int r = strcasecmp(ga->title, gb->title);
     return r ? r : strcmp(ga->path, gb->path);
 }
@@ -217,14 +279,17 @@ static int in_category(const Game *g, int cat)
     case CAT_HOMEBREW:  return g->type == GAME_HOMEBREW;
     case CAT_FAVORITES: return g->favorite;
     case CAT_RECENT:    return g->last_played != 0;
+    case CAT_SEARCH:    return matches_query(g);
     default:            return 1;
     }
 }
 
-/* Continuar, Todos and Favoritos always show; console tabs only with games. */
+/* Continuar, Todos and Favoritos always show; console tabs only with games;
+ * the search tab while there is a search. */
 static int cat_visible(int cat)
 {
     if (cat == CAT_RECENT || cat == CAT_ALL || cat == CAT_FAVORITES) return 1;
+    if (cat == CAT_SEARCH) return S.query[0] != 0;
     return S.cat_n[cat] > 0;
 }
 
@@ -531,6 +596,13 @@ static void draw_item(int pos, float d, float fade)
     }
     if (g->favorite)
         draw_star(x + w - 9, y + 9, 5.5f * sc, RGBA(255, 214, 90, (int)(255 * a)));
+    if (is_new(g)) {   /* just copied over: easy to spot in a long list */
+        const char *nl = TR("NUEVO", "NEW");
+        float ts = 0.36f * sc, pw = text_width(FONT_BOLD, ts, nl) + 8 * sc, ph = 11 * sc;
+        draw_round_rect(x + 5 * sc, y + 5 * sc, pw, ph, ph / 2, accent(0.95f * a));
+        text_draw(FONT_BOLD, x + 5 * sc + pw / 2, y + 5 * sc + ph * 0.78f, ts, RGBA(10, 10, 18, (int)(255 * a)),
+                  TEXT_CENTER, nl);
+    }
 }
 
 static void draw_carousel(void)
@@ -541,9 +613,13 @@ static void draw_carousel(void)
                                                                "Press triangle on a game to make it a favorite")
                         : g_cfg.category == CAT_RECENT    ? TR("Los juegos que lances desde Orbit aparecerán aquí",
                                                                "Games you start from Orbit show up here")
+                        : g_cfg.category == CAT_SEARCH    ? TR("SELECT para buscar otra cosa  \xC2\xB7  L / R para salir",
+                                                               "SELECT to search again  \xC2\xB7  L / R to leave")
                                                           : TR("No hay juegos en esta categoría", "No games in this category");
-        text_draw_shadow(FONT_BOLD, SCR_W / 2, CAR_Y, 0.8f, RGBA(255, 255, 255, (int)(230 * a)), SHADOW, TEXT_CENTER,
-                         g_games.count ? TR("Nada por aquí", "Nothing here") : TR("No se encontraron juegos", "No games found"));
+        const char *head = !g_games.count ? TR("No se encontraron juegos", "No games found")
+                         : g_cfg.category == CAT_SEARCH ? TR("Ningún juego coincide", "No game matches")
+                                                        : TR("Nada por aquí", "Nothing here");
+        text_draw_shadow(FONT_BOLD, SCR_W / 2, CAR_Y, 0.8f, RGBA(255, 255, 255, (int)(230 * a)), SHADOW, TEXT_CENTER, head);
         text_draw_shadow(FONT_REGULAR, SCR_W / 2, CAR_Y + 20, 0.6f, RGBA(255, 255, 255, (int)(170 * a)), SHADOW,
                          TEXT_CENTER, g_games.count ? msg : TR("Copia ISO/CSO en /ISO, juegos en /PSP/GAME o ROMs en /ROMS",
                                                   "Copy ISO/CSO to /ISO, games to /PSP/GAME or ROMs to /ROMS"));
@@ -579,12 +655,28 @@ static void draw_info(void)
     if (S.launching) a *= 1.f - clampf(S.launch_t / 0.25f, 0, 1);
     float dy = (1.f - e) * 7.f;
 
+    const float title_w = 440.f, title_x = (SCR_W - title_w) / 2;
     if (S.title_game != S.order[S.sel]) {
         S.title_game = S.order[S.sel];
-        text_fit(FONT_BOLD, 0.92f, 440.f, g->title, S.title_fit, sizeof(S.title_fit));
+        S.title_full_w = text_width(FONT_BOLD, 0.92f, g->title);
+        text_fit(FONT_BOLD, 0.92f, title_w, g->title, S.title_fit, sizeof(S.title_fit));
     }
-    text_draw_shadow(FONT_BOLD, SCR_W / 2, 206 + dy, 0.92f, RGBA(255, 255, 255, (int)(255 * a)), SHADOW,
-                     TEXT_CENTER, S.title_fit);
+    u32 tc = RGBA(255, 255, 255, (int)(255 * a));
+    float over = S.title_full_w - title_w;
+    if (over > 1.f && S.settle > 1.4f && !S.launching) {
+        /* too long to fit: once the focus rests, it scrolls to show the end and back */
+        const float speed = 28.f, hold = 1.2f;
+        float run = over / speed, ph = fmodf(S.settle - 1.4f, 2 * (run + hold)), off;
+        if (ph < run) off = ph * speed;
+        else if (ph < run + hold) off = over;
+        else if (ph < 2 * run + hold) off = over - (ph - run - hold) * speed;
+        else off = 0;
+        gfx_clip(title_x, 186, title_w, 28);
+        text_draw_shadow(FONT_BOLD, title_x - off, 206 + dy, 0.92f, tc, SHADOW, TEXT_LEFT, g->title);
+        gfx_clip_reset();
+    } else {
+        text_draw_shadow(FONT_BOLD, SCR_W / 2, 206 + dy, 0.92f, tc, SHADOW, TEXT_CENTER, S.title_fit);
+    }
 
     /* meta line: [type pill]  storage · disc id */
     char info[96];
@@ -592,6 +684,10 @@ static void draw_info(void)
         char ago[32];
         played_ago(g, ago, sizeof(ago));
         snprintf(info, sizeof(info), TR("%s  \xC2\xB7  Jugado %s", "%s  \xC2\xB7  Played %s"), game_store_label(g), ago);
+    } else if (g_cfg.sort_mode == 2 && g->added > 1) {
+        char ago[32];
+        rel_time((s64)S.now - (s64)g->added, ago, sizeof(ago));
+        snprintf(info, sizeof(info), TR("%s  \xC2\xB7  Añadido %s", "%s  \xC2\xB7  Added %s"), game_store_label(g), ago);
     } else if (g->disc_id[0]) snprintf(info, sizeof(info), "%s  \xC2\xB7  %s", game_store_label(g), g->disc_id);
     else snprintf(info, sizeof(info), "%s", game_store_label(g));
     const char *label = game_type_label(g);
@@ -632,9 +728,14 @@ static void draw_top_bar(void)
     text_draw_shadow(FONT_BOLD, SCR_W - 18, 20, 0.6f, RGBA(255, 255, 255, (int)(240 * a)), SHADOW, TEXT_RIGHT, clock);
     float status_x = SCR_W - 18 - text_width(FONT_BOLD, 0.6f, clock);
     int pct = scePowerGetBatteryLifePercent();
-    if (pct >= 0) {
+    if (pct >= 0) {   /* the XMB only shows the icon: the number too */
         status_x -= 30;
         draw_battery_icon(status_x, 11, a, pct);
+        char p[8];
+        snprintf(p, sizeof(p), "%d%%", pct);
+        u32 pc = pct <= 15 && !scePowerIsPowerOnline() ? RGBA(255, 120, 110, (int)(240 * a)) : RGBA(255, 255, 255, (int)(200 * a));
+        status_x -= 4 + text_width(FONT_REGULAR, 0.5f, p);
+        text_draw_shadow(FONT_REGULAR, status_x, 20, 0.5f, pc, SHADOW, TEXT_LEFT, p);
     }
 
     const float size = 0.56f, gap = 12.f, fade = 18.f;
@@ -707,11 +808,16 @@ static void draw_bottom_bar(void)
     draw_button(BTN_SQUARE, x, cy, a);
     x = text_draw_shadow(FONT_REGULAR, x + 11, cy + 4, 0.52f, tc, SHADOW, TEXT_LEFT, SORT_NAME(g_cfg.sort_mode)) + 13;
     x += draw_key_pill("START", x - 6, cy, a) + 2;
-    text_draw_shadow(FONT_REGULAR, x, cy + 4, 0.52f, tc, SHADOW, TEXT_LEFT, TR("Opciones", "Options"));
+    x = text_draw_shadow(FONT_REGULAR, x, cy + 4, 0.52f, tc, SHADOW, TEXT_LEFT, TR("Opciones", "Options")) + 15;
+#ifndef ORBIT_DEMO_SLIDE
+    x += draw_key_pill("SELECT", x - 6, cy, a) + 2;
+    text_draw_shadow(FONT_REGULAR, x, cy + 4, 0.52f, tc, SHADOW, TEXT_LEFT, TR("Buscar", "Search"));
+#endif
 
+    /* position in the list, just above the hints on the right */
     if (S.count) {
         snprintf(buf, sizeof(buf), "%d / %d", S.sel + 1, S.count);
-        text_draw_shadow(FONT_REGULAR, SCR_W - 18, cy + 4, 0.52f, RGBA(255, 255, 255, (int)(150 * a)), SHADOW,
+        text_draw_shadow(FONT_REGULAR, SCR_W - 18, cy - 15, 0.46f, RGBA(255, 255, 255, (int)(130 * a)), SHADOW,
                          TEXT_RIGHT, buf);
     }
 }

@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     container: pspdev/pspdev:latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Build kernel helper, plugin and EBOOT
         run: |
@@ -29,7 +29,7 @@ jobs:
           cp plugin/orbitboot.prx dist/seplugins/
           cp README.md LICENSE dist/
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Orbit
           path: dist/
@@ -41,7 +41,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: Orbit
           path: Orbit
@@ -49,7 +49,7 @@ jobs:
       - name: Zip
         run: cd Orbit && zip -r "../Orbit-${GITHUB_REF_NAME}.zip" .
 
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           files: |
             Orbit-${{ github.ref_name }}.zip
