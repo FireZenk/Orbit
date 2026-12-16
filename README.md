@@ -33,7 +33,7 @@ cada juego (`SND0.AT3`, como el XMB) cuando te paras sobre él.
 | L / R | Pestaña: Continuar · Todos · PSP · PS1 · GB · GBA · Homebrew · Favoritos (las de consolas sin juegos se ocultan; la barra se desplaza si no caben) |
 | ○ | Ficha del juego: PIC0, región, tamaño, última partida guardada |
 | ✕ | Jugar |
-| START | Opciones. Del juego: favorito, velocidad de CPU, plugins, renombrar, ocultar, borrar. De Orbit: fondo, orden, sonidos, música, mostrar ocultos, reloj, modo noche, idioma; espacio libre |
+| START | Opciones. Del juego: favorito, velocidad de CPU, plugins, renombrar, ocultar, borrar. De Orbit: conexión USB, fondo, orden, sonidos, música, mostrar ocultos, reloj, modo noche, idioma; espacio libre |
 | △ | Marcar/desmarcar favorito |
 | □ | Orden A-Z / Recientes |
 | SELECT | Fondo: Dinámico · Ambiente · Minimal |
@@ -60,6 +60,13 @@ carpeta entera de `PSP/GAME/<juego>` en los EBOOT; las partidas guardadas
 se conservan.
 
 **Idioma**: español o inglés; *Del sistema* sigue el idioma de la PSP.
+
+**Conexión USB** (START → Orbit): la memoria de la PSP aparece en el ordenador
+sin salir al XMB (en la PSP Go, la interna `ef0:`; la M2 si la hay). Carga los
+drivers USB del firmware con kubridge, como el menú de ARK-4. Mientras está
+activa Orbit no toca la memoria (para la precarga y la música); al salir con ○
+vuelve a escanear y aparecen los juegos copiados. Expulsa la PSP en el
+ordenador antes de salir. Lo que devolvió cada paso queda en `usb.log`.
 
 ## Instalar en la PSP Go
 
@@ -213,6 +220,7 @@ src/clockface.c dígitos del reloj (trazos + animación)
 src/slide.c    estado del slider vía kmod/orbitctl.prx
 src/osk.c      teclado en pantalla del sistema (renombrar)
 src/plugins.c  plugins por juego (reescribe game.txt/pops.txt y lo restaura)
+src/usb.c      modo USB (drivers usbstor* del firmware vía kubridge)
 ```
 
 ## Pendiente / ideas

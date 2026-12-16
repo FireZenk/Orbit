@@ -9,6 +9,7 @@
 #include "osk.h"
 #include "plugins.h"
 #include "slide.h"
+#include "usb.h"
 #include "util.h"
 
 #include <pspctrl.h>
@@ -121,6 +122,9 @@ static struct {
     int   plug_sel;
     int   confirm;         /* "delete this game?" */
     float confirm_t;
+
+    int   usb;             /* USB mode: 1 waiting for the loader to let go, 2 connected */
+    float usb_t, usb_wait, usb_tick;
 
     int   detail_open;
     float detail_t;
@@ -870,9 +874,9 @@ static int repeat(Repeat *r, int down, float dt);
 
 enum {
     MI_FAV, MI_CPU, MI_PLUGINS, MI_RENAME, MI_HIDE, MI_DELETE,
-    MI_BG, MI_SORT, MI_SOUNDS, MI_MUSIC, MI_SHOW_HIDDEN, MI_CLOCK, MI_NIGHT, MI_LANG, MI_COUNT
+    MI_USB, MI_BG, MI_SORT, MI_SOUNDS, MI_MUSIC, MI_SHOW_HIDDEN, MI_CLOCK, MI_NIGHT, MI_LANG, MI_COUNT
 };
-#define MI_FIRST_GLOBAL MI_BG
+#define MI_FIRST_GLOBAL MI_USB
 
 static const char *menu_label(int i)
 {
@@ -883,6 +887,7 @@ static const char *menu_label(int i)
     case MI_RENAME:      return TR("Renombrar", "Rename");
     case MI_HIDE:        return TR("Ocultar juego", "Hide game");
     case MI_DELETE:      return TR("Borrar juego", "Delete game");
+    case MI_USB:         return TR("Conexión USB", "USB connection");
     case MI_BG:          return TR("Fondo", "Background");
     case MI_SORT:        return TR("Orden", "Sort");
     case MI_SOUNDS:      return TR("Sonidos", "Sounds");
@@ -1031,6 +1036,8 @@ static void menu_rename(Game *g)
     S.prev_buttons = pad.Buttons;
 }
 
+static void usb_open(void);
+
 static void menu_change(int i, int d)
 {
     Game *g = focused();
@@ -1066,6 +1073,10 @@ static void menu_change(int i, int d)
         S.confirm = 1;
         S.confirm_t = 0;
         audio_sfx(SFX_OPEN);
+        return;
+    case MI_USB:
+        if (d < 0) return;
+        usb_open();
         return;
     case MI_BG:          g_cfg.bg_mode = (g_cfg.bg_mode + d + 3) % 3; break;
     case MI_SORT:        g_cfg.sort_mode ^= 1; S.menu_dirty = 1; break;
@@ -1266,6 +1277,132 @@ static void draw_menu(float dt)
         }
     }
     if (S.confirm) draw_confirm(a);
+}
+
+/* ------------------------------------------------------------- USB mode */
+
+/* START → Conexión USB: the storage goes to the computer without leaving for
+ * the XMB. The loader is parked first (it writes icons, art and music to the
+ * storage) and resumes with a fresh scan when the cable is let go. */
+static void usb_open(void)
+{
+#ifndef ORBIT_DEMO_SLIDE
+    if (!usb_available()) {
+        toast(TR("La conexión USB necesita el CFW (ARK-4 / PRO)", "USB connection needs the CFW (ARK-4 / PRO)"));
+        return;
+    }
+#endif
+    menu_close();
+    S.usb = 1;
+    S.usb_wait = 0;
+    S.usb_tick = 0;
+    loader_pause(1);
+    audio_music_want(-1);
+}
+
+static void usb_leave(void)
+{
+    if (!S.usb) return;
+    int was = usb_active();
+    usb_stop();
+    S.usb = 0;
+    if (was) usb_log_write(config_dir());
+    loader_pause(0);
+    if (was) loader_recheck();   /* the computer may have added or removed games */
+    audio_sfx(SFX_CLOSE);
+}
+
+static void usb_update(float dt)
+{
+    S.usb_t = clampf(S.usb_t + (S.usb ? dt : -dt) / 0.22f, 0, 1);
+    if (!S.usb) return;
+    S.usb_tick += dt;
+    if (S.usb_tick > 4.f) {   /* long copies: no auto-sleep, no screen dimming */
+        S.usb_tick = 0;
+        scePowerTick(PSP_POWER_TICK_ALL);
+    }
+    if (S.usb != 1) return;
+    S.usb_wait += dt;
+    if (!loader_idle()) return;
+#ifdef ORBIT_DEMO_SLIDE
+    S.usb = 2;   /* emulator: show the screen without the drivers */
+#else
+    int r = usb_start();
+    if (r < 0) {
+        S.usb = 0;
+        usb_log_write(config_dir());
+        loader_pause(0);
+        char msg[96];
+        snprintf(msg, sizeof(msg), TR("No se pudo activar el USB (0x%08X)", "Could not start USB (0x%08X)"), (unsigned)r);
+        toast(msg);
+        return;
+    }
+    S.usb = 2;
+#endif
+    audio_sfx(SFX_OPEN);
+}
+
+/* the USB trident, centred on cx, cy */
+static void draw_usb_icon(float cx, float cy, float s, u32 c)
+{
+    float t = 2.2f * s;
+    draw_line(cx, cy + 16 * s, cx, cy - 12 * s, t, c);
+    draw_triangle(cx, cy - 19 * s, cx - 5 * s, cy - 11 * s, cx + 5 * s, cy - 11 * s, c);
+    draw_line(cx, cy + 7 * s, cx - 10 * s, cy - 1 * s, t, c);
+    draw_line(cx - 10 * s, cy - 1 * s, cx - 10 * s, cy - 5 * s, t, c);
+    draw_circle(cx - 10 * s, cy - 7 * s, 3.2f * s, c);
+    draw_line(cx, cy + 3 * s, cx + 10 * s, cy - 4 * s, t, c);
+    draw_line(cx + 10 * s, cy - 4 * s, cx + 10 * s, cy - 7 * s, t, c);
+    draw_rect(cx + 7 * s, cy - 13 * s, 6 * s, 6 * s, c);
+    draw_circle(cx, cy + 17 * s, 4 * s, c);
+}
+
+static void draw_usb(void)
+{
+    if (S.usb_t <= 0.f) return;
+    float e = ease_out_cubic(S.usb_t), a = e;
+    draw_rect(0, 0, SCR_W, SCR_H, RGBA(0, 0, 0, (int)(170 * a)));
+    float w = 320, h = 168, x = (SCR_W - w) / 2, y = (SCR_H - h) / 2 - 6 + (1.f - e) * 12.f;
+    draw_glow(x, y + 6, w, h, 18, RGBA(0, 0, 0, (int)(180 * a)));
+    draw_round_rect(x, y, w, h, 16, RGBA(14, 14, 22, (int)(245 * a)));
+    draw_ring(x, y, w, h, 16, 0, accent(0.5f * a));
+
+    int link = S.usb == 2 ? usb_link() : -1;
+#ifdef ORBIT_DEMO_SLIDE
+    if (S.usb == 2) link = USB_LINK_CONNECTED;
+#endif
+    float pulse = 0.5f + 0.5f * sinf(S.time * 3.2f);
+    u32 dot;
+    const char *status;
+    if (link < 0) {
+        dot = RGBA(150, 150, 160, (int)(255 * a));
+        status = TR("Preparando...", "Getting ready...");
+    } else if (link == USB_LINK_CONNECTED) {
+        dot = RGBA(90, 220, 130, (int)(255 * a));
+        status = TR("Conectada al ordenador", "Connected to the computer");
+    } else if (link == USB_LINK_CABLE) {
+        dot = RGBA(255, 190, 80, (int)((150 + 105 * pulse) * a));
+        status = TR("Esperando al ordenador...", "Waiting for the computer...");
+    } else {
+        dot = RGBA(255, 190, 80, (int)((150 + 105 * pulse) * a));
+        status = TR("Conecta el cable USB", "Plug in the USB cable");
+    }
+
+    float cx = SCR_W / 2;
+    if (link == USB_LINK_CONNECTED) draw_soft_dot(cx, y + 40, 30, col_alpha(dot, 0.25f));
+    draw_usb_icon(cx, y + 40, 1.f, RGBA(255, 255, 255, (int)(235 * a)));
+    text_draw(FONT_BOLD, cx, y + 86, 0.75f, RGBA(255, 255, 255, (int)(250 * a)), TEXT_CENTER,
+              TR("Conexión USB", "USB connection"));
+    float sw = text_width(FONT_REGULAR, 0.55f, status);
+    draw_circle(cx - sw / 2 - 9, y + 102, 3.5f, dot);
+    text_draw(FONT_REGULAR, cx + 5, y + 106, 0.55f, RGBA(255, 255, 255, (int)(220 * a)), TEXT_CENTER, status);
+    text_draw_fit(FONT_REGULAR, cx, y + 126, 0.46f, RGBA(255, 255, 255, (int)(130 * a)), 0, TEXT_CENTER, w - 30,
+                  TR("Expulsa la PSP en el ordenador antes de salir",
+                     "Eject the PSP on the computer before leaving"));
+    float bx = cx - 22, by = y + h - 18;
+    draw_button(BTN_CIRCLE, bx, by, a);
+    text_draw(FONT_REGULAR, bx + 11, by + 4, 0.52f, RGBA(255, 255, 255, (int)(210 * a)), TEXT_LEFT,
+              TR("Salir", "Leave"));
 }
 
 /* ------------------------------------------------- closed-slider clock */
@@ -1592,6 +1729,10 @@ static void handle_input(float dt)
         return;
     }
 #endif
+    if (S.usb) {
+        if (pressed & PSP_CTRL_CIRCLE) usb_leave();
+        return;
+    }
     if (S.closed || S.sleep > 0) {
         if (S.closed && (pressed & (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER))) {
             if (S.screen_off || S.off_fade > 0) {
@@ -1836,6 +1977,7 @@ static void update(float dt)
     S.detail_t = clampf(S.detail_t + (S.detail_open ? dt : -dt) / 0.22f, 0, 1);
     S.menu_t = clampf(S.menu_t + (S.menu_open ? dt : -dt) / 0.2f, 0, 1);
     S.confirm_t = S.confirm ? S.confirm_t + dt : 0;
+    usb_update(dt);
     DetailResult dr;
     if (loader_take_detail(&dr)) {
         if (S.detail_open && dr.game == S.detail_game) {
@@ -1850,7 +1992,7 @@ static void update(float dt)
 
     /* the focused game's SND0 plays once the focus has rested a moment */
     int want = -1;
-    if (g_cfg.music && S.count && S.settle > 0.9f && S.sleep <= 0.f && !S.launching)
+    if (g_cfg.music && S.count && S.settle > 0.9f && S.sleep <= 0.f && !S.launching && !S.usb)
         want = S.order[S.sel];
     audio_music_want(want);
 
@@ -1917,6 +2059,7 @@ void ui_run(volatile int *exit_requested)
 #ifdef ORBIT_DEMO_SLIDE
         S.closed |= S.demo_closed;
 #endif
+        if (S.usb) S.closed = 0;   /* the USB screen stays up with the slider shut */
         if (loader_list_changed()) adopt_new_list();
         handle_input(dt);
         if (boot_stage == 0) boot_mark("input");
@@ -1936,6 +2079,7 @@ void ui_run(volatile int *exit_requested)
             draw_detail();
             draw_bottom_bar();
             draw_menu(dt);
+            draw_usb();
             draw_overlays();
             if (S.sleep > 0) draw_rect(0, 0, SCR_W, SCR_H, RGBA(0, 0, 0, (int)(255 * S.sleep * 2)));
         } else {
@@ -1951,7 +2095,7 @@ void ui_run(volatile int *exit_requested)
         }
         gfx_end();
         if (boot_stage == 0) { boot_mark("first frame"); boot_stage = 1; }
-        if (boot_stage == 1 && (!focused() || focused()->icon_state >= ICON_READY)) {
+        if (boot_stage == 1 && !S.usb && (!focused() || focused()->icon_state >= ICON_READY)) {
             char p[300];
             boot_mark("focus icon");
             snprintf(p, sizeof(p), "%s/boot.log", config_dir());
@@ -1959,7 +2103,7 @@ void ui_run(volatile int *exit_requested)
             boot_stage = 2;
         }
         if (boot_stage >= 2 || S.time > 4.f) text_load_alt_async();
-        if (boot_stage == 2 && loader_list_verified()) {
+        if (boot_stage == 2 && !S.usb && loader_list_verified()) {
             char p[300];
             snprintf(p, sizeof(p), "%s/boot.log", config_dir());
             boot_log_write(p);
@@ -1968,7 +2112,7 @@ void ui_run(volatile int *exit_requested)
         /* once more a few seconds in, for the background threads' marks */
         static u64 boot_t0;
         if (!boot_t0) boot_t0 = t;
-        if (boot_stage == 3 && t - boot_t0 > 6000000) {
+        if (boot_stage == 3 && !S.usb && t - boot_t0 > 6000000) {
             char p[300];
             snprintf(p, sizeof(p), "%s/boot.log", config_dir());
             boot_log_write(p);
@@ -1980,6 +2124,7 @@ void ui_run(volatile int *exit_requested)
         }
         if (S.sleep >= 1.f) sceDisplayWaitVblankStart();   /* 30 fps is plenty for a clock */
     }
+    usb_leave();   /* HOME while connected */
     screen_wake();
     set_cpu(333);
 

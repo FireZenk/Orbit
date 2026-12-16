@@ -1,14 +1,14 @@
 TARGET = orbit
 OBJS = src/main.o src/util.o src/gfx.o src/image.o src/iso.o src/games.o \
        src/loader.o src/launch.o src/sctrl.o src/config.o src/ui.o \
-       src/clockface.o src/slide.o src/audio.o src/osk.o src/plugins.o src/orbitctl_stub.o src/orbitctl_blob.o
+       src/clockface.o src/slide.o src/audio.o src/osk.o src/plugins.o src/usb.o src/orbitctl_stub.o src/orbitctl_blob.o
 
 INCDIR   = src
 CFLAGS   = -O2 -G0 -Wall -Wno-unused-function -std=gnu11
 CXXFLAGS = $(CFLAGS) -fno-exceptions -fno-rtti
 ASFLAGS  = $(CFLAGS)
 
-LIBS = -lintrafont -lpng -lz -lpspgu -lpsprtc -lpsppower -lpspkubridge -lpspatrac3 -lpspaudio -lpsputility -lm
+LIBS = -lintrafont -lpng -lz -lpspgu -lpsprtc -lpsppower -lpspkubridge -lpspusb -lpspatrac3 -lpspaudio -lpsputility -lm
 
 BUILD_PRX      = 1
 PSP_FW_VERSION = 660

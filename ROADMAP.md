@@ -20,6 +20,7 @@ Esfuerzo: ● bajo · ●● medio · ●●● alto. Marca `[x]` al terminar.
 - [ ] **L9 · Colecciones** ● — subcarpetas de `ISO/` como pestañas (la barra ya se desplaza: caben las que hagan falta).
 - [x] **L10 · Arranque instantáneo** ●● — lista desde `cache.txt` al instante con verificación en segundo plano, caché de iconos procesados (`icons/`), y salida de los juegos directa a Orbit sin pasar por el XMB. Después: precarga en segundo plano de iconos, fondos (`art/`) y música (`snd/`) de todos los juegos tras el primer escaneo, música de los vecinos en RAM y limpieza de lo huérfano. *Probar música en la PSP.*
 - [x] **L16 · Barra de pestañas desplazable** ● — tira entre L y R que se desplaza para mantener visible la pestaña activa, con flechas si hay más; deja sitio a más emuladores y colecciones.
+- [x] **L17 · Conexión USB** ● — desde START, sin salir al XMB: drivers `usbstor*` del firmware vía kubridge (lista de ARK-4), loader en pausa mientras el ordenador tiene la memoria y reescaneo al salir. *Probar en la PSP Go (`usb.log`).*
 - [x] **L11 · Espacio libre** ● — memoria interna y M2, al pie del menú START (la barra superior ya no tiene sitio).
 
 ### Extras

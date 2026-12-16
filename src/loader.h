@@ -24,6 +24,10 @@ int  loader_list_verified(void);
 /* Scan the storage again (after deleting a game): a changed list comes back
  * through loader_list_changed() like the start-up check. */
 void loader_recheck(void);
+/* Stop touching the storage (USB mode): the thread finishes its current job
+ * and waits; loader_idle() says when it is parked. loader_pause(0) resumes. */
+void loader_pause(int on);
+int  loader_idle(void);
 
 /* Main thread tells the loader where the user is looking. */
 void loader_set_focus(const int *order, int count, int focus_pos);

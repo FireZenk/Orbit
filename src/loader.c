@@ -43,6 +43,7 @@ static int g_snd_done = -1;
 static volatile int g_swap;
 static volatile int g_verified;
 static volatile int g_recheck;
+static volatile int g_paused, g_idle;   /* USB mode: hands off the storage */
 static GameList g_fresh;
 
 /* ------------------------------------------------------------ icon cache */
@@ -568,6 +569,8 @@ static int loader_thread(SceSize args, void *argp)
     }
 
     while (!g_quit) {
+        if (g_paused) { g_idle = 1; sceKernelDelayThread(20000); continue; }
+        g_idle = 0;
         int idx = pick_icon(0, WANT_URGENT);
         if (idx >= 0) { load_icon(&g_games.items[idx]); continue; }
 
@@ -652,6 +655,8 @@ int loader_scan_done(void) { return g_scan_done; }
 int loader_list_changed(void) { return g_swap == 1; }
 int loader_list_verified(void) { return g_verified; }
 void loader_recheck(void) { g_recheck = 1; }
+void loader_pause(int on) { g_paused = on; }
+int loader_idle(void) { return g_paused && g_idle; }
 
 void loader_adopt_list(void)
 {
