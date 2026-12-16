@@ -36,6 +36,12 @@ void meta_save(void);
 int  seen_apply(void);
 /* Custom display title (titles.txt); NULL or "" goes back to the scanned one. */
 void title_set(Game *g, const char *title);
+/* Play time. playtime_ingest() runs once at start-up: it adds the sessions
+ * orbitboot.prx left in playtime.pending to playtime.txt and deletes it.
+ * meta_apply() then fills Game.playtime. playing_request() tells the plugin
+ * which game is about to start (NULL drops the request). */
+void playtime_ingest(void);
+void playing_request(const Game *g);
 /* Tell orbitboot.prx the CPU clock for the game about to start (CPU_AUTO
  * removes the request, so the CFW's own setting applies). */
 void cpu_request(int cpu);

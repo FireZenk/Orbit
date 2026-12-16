@@ -61,6 +61,13 @@ cada juego (`SND0.AT3`, como el XMB) cuando te paras sobre él.
   (o *cargando* / *enchufada*).
 - **Títulos largos** completos: si no caben, se desplazan tras un momento
   parado en el juego en vez de quedarse cortados.
+- **Tiempo de juego** por juego («12 h 30 min» en la ficha y en *Continuar*).
+  `orbitboot.prx` (en `game.txt` / `pops.txt`) mide cuánto ha estado el juego
+  en marcha, sin contar la consola suspendida, y lo deja en
+  `playtime.pending`; Orbit lo suma a `playtime.txt` (`<segundos>\t<ruta>`)
+  la próxima vez que arranca. Solo cuentan los juegos lanzados desde Orbit (y
+  los EBOOT lanzados desde el XMB); una sesión de más de 24 h se descarta por
+  errónea. `playtime.last` guarda las últimas sesiones sumadas.
 
 **Velocidad de CPU por juego** (Auto · 222 · 266 · 333 MHz): la aplica
 `orbitboot.prx` al arrancar el juego, así que necesita la línea en `game.txt`
@@ -99,8 +106,8 @@ ordenador antes de salir. Lo que devolvió cada paso queda en `usb.log`.
 3. Abre *Juego → Orbit* desde el XMB.
 
 La primera vez escanea todo y crea `cache.txt` en su carpeta; las siguientes
-arranca casi al instante. Guarda `orbit.cfg` (ajustes, último juego) y
-`meta.txt` (favoritos, última partida).
+arranca casi al instante. Guarda `orbit.cfg` (ajustes, último juego),
+`meta.txt` (favoritos, última partida) y `playtime.txt` (tiempo jugado).
 
 Requiere CFW **ARK-4** o **PRO/PRO-C** (mismas NIDs de `SystemCtrlForUser`).
 Sin CFW muestra un aviso en vez de arrancar.
@@ -183,7 +190,7 @@ Para ir al XMB:
 En `vsh.txt` abre Orbit en lugar del XMB; en `game.txt` / `pops.txt` hace que
 «Salir del juego» (HOME) vaya directo a Orbit sin arrancar antes el XMB.
 Mantén **L** al salir del juego para ir al XMB. También aplica la velocidad
-de CPU elegida para el juego en el menú START.
+de CPU elegida para el juego en el menú START y mide el tiempo de juego.
 
 Al arrancar, Orbit pinta la lista guardada en `cache.txt` al instante y
 comprueba la memoria en segundo plano; si hay juegos nuevos o borrados, la

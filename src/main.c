@@ -69,6 +69,7 @@ int main(int argc, char *argv[])
     config_load();
     lang_apply();
     meta_preload();
+    playtime_ingest();   /* time played in the game that just ended */
 
     /* scan first: the loader reads the storage while fonts and modules load */
     char cache[300];

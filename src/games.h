@@ -41,6 +41,7 @@ typedef struct Game {
     char  orig_title[128];  /* the scanned title while a custom one is shown, else "" */
     u32   last_played;      /* unix time, 0 = never                    */
     u32   added;            /* unix time Orbit first listed it (seen.txt), 1 = before that existed */
+    u32   playtime;         /* seconds played, measured by orbitboot.prx (playtime.txt) */
     u32   file_size;
     u32   file_mtime;       /* packed date, used for the scan cache    */
 

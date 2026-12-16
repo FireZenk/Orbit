@@ -8,7 +8,8 @@
  * In games (game.txt / pops.txt) it hooks the kernel's exit-to-XMB call so
  * quitting a game boots Orbit directly, skipping one full XMB start-up.
  * Holding L while choosing "exit" goes to the XMB instead. It also applies the
- * per-game CPU speed chosen in Orbit's START menu (cpu.txt).
+ * per-game CPU speed chosen in Orbit's START menu (cpu.txt) and measures how
+ * long the game ran, suspend left out (playtime.pending, read by Orbit).
  *
  * Every time the XMB starts (power-on with the CFW, quitting a game, leaving
  * Orbit with HOME...) this plugin boots Orbit's EBOOT, so games return to
@@ -23,6 +24,7 @@
 #include <psploadcore.h>
 #include <psploadexec_kernel.h>
 #include <psprtc.h>
+#include <psppower.h>
 #include <pspinit.h>
 #include <pspsdk.h>
 
@@ -157,9 +159,12 @@ static const struct { const char *lib; u32 nid; const char *name; } k_exits[] = 
 static u32 g_tramp[N_EXITS][5];
 static int g_hooked[N_EXITS];
 
+static void pt_finish(void);
+
 static int go_orbit(int which)
 {
     (void)which;
+    pt_finish();   /* the game is over: write its play time first, even for the XMB */
     SceCtrlData pad;
     k_zero(&pad, sizeof(pad));
     sceCtrlPeekBufferPositive(&pad, 1);
@@ -367,6 +372,154 @@ done:
     return 0;
 }
 
+/* ------------------------------------------------- game mode: play time */
+
+/* Orbit writes playing.txt (the game's path) just before launching it. While
+ * the game runs this thread adds up the time it is really running, in 1 s
+ * steps of the RTC: a step during which the console was suspended (a power
+ * notice came in, or the clock jumped more than 10 s) counts nothing. The
+ * total goes to playtime.pending as "<seconds>\t<path>" every 5 minutes (so
+ * a crash or a battery running out loses little) and when the game exits.
+ * Orbit adds it to the game's total the next time it starts and deletes the
+ * file; lines left by earlier games Orbit has not seen yet are kept. */
+static char g_pt_path[256];        /* game being timed                       */
+static char g_pt_prev[1024];       /* lines pending from earlier games       */
+static unsigned g_pt_prevlen;
+static char g_pt_file[64];         /* <ORBIT dir>/playtime.pending           */
+static volatile u32 g_pt_ms;       /* time played this session               */
+static volatile u32 g_pt_power;    /* bumped by every suspend/resume notice  */
+static volatile int g_pt_on, g_pt_done, g_pt_busy;
+
+static int k_streq_nocase(const char *a, const char *b)
+{
+    for (;; a++, b++) {
+        char x = *a, y = *b;
+        if (x >= 'a' && x <= 'z') x -= 32;
+        if (y >= 'a' && y <= 'z') y -= 32;
+        if (x != y) return 0;
+        if (!x) return 1;
+    }
+}
+
+static unsigned k_read(const char *path, char *buf, unsigned cap)
+{
+    SceUID fd = sceIoOpen(path, PSP_O_RDONLY, 0);
+    if (fd < 0) return 0;
+    int n = sceIoRead(fd, buf, cap);
+    sceIoClose(fd);
+    return n > 0 ? (unsigned)n : 0;
+}
+
+static void pt_write(void)
+{
+    static char buf[sizeof(g_pt_prev) + sizeof(g_pt_path) + 16];
+    u32 secs = g_pt_ms / 1000;
+    if (!secs) return;
+    unsigned n = 0;
+    for (unsigned i = 0; i < g_pt_prevlen; i++) buf[n++] = g_pt_prev[i];
+    char num[11];
+    int d = 0;
+    do { num[d++] = '0' + secs % 10; secs /= 10; } while (secs);
+    while (d) buf[n++] = num[--d];
+    buf[n++] = '\t';
+    for (const char *c = g_pt_path; *c; c++) buf[n++] = *c;
+    buf[n++] = '\n';
+    SceUID fd = sceIoOpen(g_pt_file, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    if (fd >= 0) {
+        sceIoWrite(fd, buf, n);
+        sceIoClose(fd);
+    }
+}
+
+/* Called from the exit hook, in the game's thread: the timing thread may be
+ * writing at that very moment (it raises g_pt_busy before looking at
+ * g_pt_done), so wait for it. */
+static void pt_finish(void)
+{
+    if (!g_pt_on || g_pt_done) return;
+    g_pt_done = 1;
+    for (int i = 0; i < 100 && g_pt_busy; i++) sceKernelDelayThread(10000);
+    pt_write();
+}
+
+static int pt_power_cb(int count, int flags, void *arg)
+{
+    (void)count; (void)arg;
+    if (flags & (PSP_POWER_CB_SUSPENDING | PSP_POWER_CB_STANDBY | PSP_POWER_CB_RESUMING | PSP_POWER_CB_RESUME_COMPLETE))
+        g_pt_power++;
+    return 0;
+}
+
+/* Which ORBIT folder to use (-1 = none yet) and the game's path. Returns 0
+ * if this is not a game to time (Orbit itself). */
+static int pt_setup(int dir)
+{
+    static char eboot[64], path[64];
+    const char *init = sceKernelInitFileName();
+    for (unsigned i = 0; i < sizeof(k_dirs) / sizeof(k_dirs[0]); i++) {
+        k_join(eboot, k_dirs[i], "/EBOOT.PBP");
+        if (init && k_streq_nocase(init, eboot)) return 0;   /* Orbit is running */
+    }
+    k_join(path, k_dirs[dir], "/playing.txt");
+    unsigned n = k_read(path, g_pt_path, sizeof(g_pt_path) - 1);
+    if (n) sceIoRemove(path);   /* one launch only */
+    while (n && (g_pt_path[n - 1] == '\n' || g_pt_path[n - 1] == '\r')) n--;
+    g_pt_path[n] = 0;
+    if (!n) {
+        /* started from the XMB: the path the system booted, which Orbit
+         * matches when it is the same file (EBOOTs, PS1 games) */
+        if (!init) return 0;
+        unsigned l = k_strlen(init);
+        if (!l || l >= sizeof(g_pt_path)) return 0;
+        for (unsigned i = 0; i <= l; i++) g_pt_path[i] = init[i];
+    }
+    k_join(g_pt_file, k_dirs[dir], "/playtime.pending");
+    n = k_read(g_pt_file, g_pt_prev, sizeof(g_pt_prev));
+    if (n == sizeof(g_pt_prev)) n = 0;   /* not ours or broken: start over */
+    while (n && g_pt_prev[n - 1] != '\n') n--;   /* whole lines only */
+    g_pt_prevlen = n;
+    return 1;
+}
+
+static int pt_thread(SceSize args, void *argp)
+{
+    (void)args; (void)argp;
+    int dir = -1;
+    for (int t = 0; t < 100 && dir < 0; t++) {   /* wait for the storage */
+        for (unsigned i = 0; i < sizeof(k_dirs) / sizeof(k_dirs[0]) && dir < 0; i++)
+            if (exists(k_dirs[i])) dir = (int)i;
+        if (dir < 0) sceKernelDelayThread(100000);
+    }
+    if (dir < 0 || !pt_setup(dir)) goto done;
+
+    int (*reg)(int, SceUID) = (void *)sctrlHENFindFunction("scePower_Service", "scePower", 0x04B7766E);
+    SceUID cb = sceKernelCreateCallback("orbit_pt", pt_power_cb, NULL);
+    if (reg && cb >= 0) reg(-1, cb);   /* scePowerRegisterCallback */
+
+    g_pt_on = 1;
+    u64 last = 0;
+    sceRtcGetCurrentTick(&last);
+    u32 seen = g_pt_power, saved = 0;
+    while (!g_pt_done) {
+        sceKernelDelayThreadCB(1000000);
+        u64 now = 0;
+        sceRtcGetCurrentTick(&now);
+        u32 power = g_pt_power;
+        if (power == seen && now > last && now - last <= 10000000ull) g_pt_ms += (u32)(now - last) / 1000;
+        last = now;
+        seen = power;
+        g_pt_busy = 1;
+        if (!g_pt_done && g_pt_ms - saved >= 5 * 60 * 1000) {
+            saved = g_pt_ms;
+            pt_write();
+        }
+        g_pt_busy = 0;
+    }
+done:
+    sceKernelExitDeleteThread(0);
+    return 0;
+}
+
 int module_start(SceSize args, void *argp)
 {
     (void)args; (void)argp;
@@ -374,6 +527,8 @@ int module_start(SceSize args, void *argp)
     if (mode == PSP_INIT_KEYCONFIG_GAME || mode == PSP_INIT_KEYCONFIG_POPS) {
         install_exit_hooks();
         SceUID th = sceKernelCreateThread("orbit_cpu", cpu_thread, 0x30, 0x1000, 0, NULL);
+        if (th >= 0) sceKernelStartThread(th, 0, NULL);
+        th = sceKernelCreateThread("orbit_pt", pt_thread, 0x30, 0x1000, 0, NULL);
         if (th >= 0) sceKernelStartThread(th, 0, NULL);
         return 0;
     }

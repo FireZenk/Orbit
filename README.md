@@ -61,6 +61,13 @@ snippet (`SND0.AT3`, like the XMB) when you stop on it.
   *plugged in*) in the START menu.
 - **Long titles** in full: if they don't fit, they scroll after a moment on
   the game instead of being cut.
+- **Play time** per game ("12 h 30 min" in the info sheet and the *Continue*
+  tab). `orbitboot.prx` (in `game.txt` / `pops.txt`) measures how long the
+  game really ran, leaving out the time the console was suspended, and leaves
+  it in `playtime.pending`; Orbit adds it to `playtime.txt`
+  (`<seconds>\t<path>`) the next time it starts. Only games started from
+  Orbit (and EBOOTs started from the XMB) are counted; sessions over 24 h are
+  discarded as bogus. `playtime.last` keeps the last sessions it added.
 
 **Per-game CPU speed** (Auto · 222 · 266 · 333 MHz) is applied by
 `orbitboot.prx` when the game starts, so it needs the line in `game.txt` /
@@ -99,7 +106,7 @@ the computer before leaving. What each step returned is logged in `usb.log`.
 
 The first run scans everything and creates `cache.txt` in its folder; after
 that it starts almost instantly. It stores `orbit.cfg` (settings, last game)
-and `meta.txt` (favorites, last played).
+`meta.txt` (favorites, last played) and `playtime.txt` (time played).
 
 Requires **ARK-4** or **PRO/PRO-C** CFW (same `SystemCtrlForUser` NIDs).
 Without a CFW it shows a warning instead of booting games.
@@ -183,7 +190,7 @@ To get to the XMB:
 In `vsh.txt` it opens Orbit instead of the XMB; in `game.txt` / `pops.txt` it
 makes "Exit game" (HOME) go straight to Orbit without starting the XMB first.
 Hold **L** when leaving the game to go to the XMB. It also applies the CPU
-speed chosen for the game in the START menu.
+speed chosen for the game in the START menu and measures the play time.
 
 On start, Orbit draws the list saved in `cache.txt` instantly and checks the
 storage in the background; if games were added or removed, the list updates

@@ -184,6 +184,17 @@ static void played_ago(const Game *g, char *out, int cap)
     rel_time((s64)time(NULL) - (s64)g->last_played, out, cap);
 }
 
+/* "12 h 30 min" style total for the seconds a game has been played. */
+static void play_time(const Game *g, char *out, int cap)
+{
+    u32 m = g->playtime / 60, h = m / 60;
+    if (!g->playtime) snprintf(out, cap, "%s", TR("Sin registrar", "Not tracked yet"));
+    else if (!m) snprintf(out, cap, "%s", TR("Menos de 1 min", "Under 1 min"));
+    else if (!h) snprintf(out, cap, "%lu min", (unsigned long)m);
+    else if (m % 60) snprintf(out, cap, "%lu h %lu min", (unsigned long)h, (unsigned long)(m % 60));
+    else snprintf(out, cap, "%lu h", (unsigned long)h);
+}
+
 static u64 local_tick_now(void)
 {
     ScePspDateTime now;
@@ -684,6 +695,12 @@ static void draw_info(void)
         char ago[32];
         played_ago(g, ago, sizeof(ago));
         snprintf(info, sizeof(info), TR("%s  \xC2\xB7  Jugado %s", "%s  \xC2\xB7  Played %s"), game_store_label(g), ago);
+        if (g->playtime >= 60) {
+            char pt[32];
+            play_time(g, pt, sizeof(pt));
+            int n = strlen(info);
+            snprintf(info + n, sizeof(info) - n, "  \xC2\xB7  %s", pt);
+        }
     } else if (g_cfg.sort_mode == 2 && g->added > 1) {
         char ago[32];
         rel_time((s64)S.now - (s64)g->added, ago, sizeof(ago));
@@ -919,9 +936,9 @@ static void draw_detail(void)
     if (region[0]) text_draw(FONT_REGULAR, fx, by + 32.5f, 0.52f, dim, TEXT_LEFT, region);
 
     char val[64];
-    const char *labels[4] = { "ID", TR("Tamaño", "Size"), TR("Lugar", "Where"), TR("Jugado", "Played") };
-    for (int i = 0; i < 4; i++) {
-        float ry = by + 56 + i * 15.5f;
+    const char *labels[5] = { "ID", TR("Tamaño", "Size"), TR("Lugar", "Where"), TR("Jugado", "Played"), TR("Tiempo", "Time") };
+    for (int i = 0; i < 5; i++) {
+        float ry = by + 52 + i * 13.f;
         switch (i) {
         case 0: snprintf(val, sizeof(val), "%s", g->disc_id[0] ? g->disc_id : "—"); break;
         case 1: {
@@ -933,6 +950,7 @@ static void draw_detail(void)
         }
         case 2: snprintf(val, sizeof(val), "%s", game_store_label(g)); break;
         case 3: played_ago(g, val, sizeof(val)); break;
+        case 4: play_time(g, val, sizeof(val)); break;
         }
         text_draw(FONT_REGULAR, tx, ry, 0.5f, dim, TEXT_LEFT, labels[i]);
         text_draw_fit(FONT_REGULAR, tx + 56, ry, 0.52f, white, 0, TEXT_LEFT, tw - 56, val);
@@ -2111,10 +2129,12 @@ static void do_launch(void)
     meta_save();
     config_save();
     cpu_request(g->cpu);
+    playing_request(g);      /* orbitboot.prx times the game under this path */
     plugins_prepare_launch(g);
 
     int r = launch_game(g);
     cpu_request(CPU_AUTO);   /* only reached on failure: drop the request */
+    playing_request(NULL);
     plugins_restore();       /* and put the CFW plugin list back */
     /* only reached on failure */
     char msg[96];
