@@ -187,3 +187,5 @@ void boot_import_vsh(const char *dir)
         line = end + 1;
     }
 }
+
+int g_lang_en;

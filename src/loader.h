@@ -21,6 +21,9 @@ int  loader_scan_progress(void);
 int  loader_list_changed(void);
 void loader_adopt_list(void);
 int  loader_list_verified(void);
+/* Scan the storage again (after deleting a game): a changed list comes back
+ * through loader_list_changed() like the start-up check. */
+void loader_recheck(void);
 
 /* Main thread tells the loader where the user is looking. */
 void loader_set_focus(const int *order, int count, int focus_pos);

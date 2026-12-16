@@ -37,6 +37,8 @@ typedef struct Game {
     u8    favorite;
     u8    hidden;           /* left out of every tab unless shown      */
     u8    cpu;              /* CPU_AUTO, CPU_222, CPU_266 or CPU_333   */
+    u8    deleted;          /* removed from the storage this run       */
+    char  orig_title[128];  /* the scanned title while a custom one is shown, else "" */
     u32   last_played;      /* unix time, 0 = never                    */
     u32   file_size;
     u32   file_mtime;       /* packed date, used for the scan cache    */
@@ -82,6 +84,12 @@ int games_find_save(const Game *g, SaveInfo *out);
 const char *game_type_label(const Game *g);
 const char *game_region_label(const Game *g);
 const char *game_store_label(const Game *g);
+
+/* Delete a game from the storage: the ISO/CSO or ROM file, or the whole
+ * PSP/GAME/<folder> of an EBOOT. Saves are kept. Returns 0 or an error < 0. */
+int games_delete(const Game *g);
+/* What games_delete removes, for the confirmation ("ms0:/PSP/GAME/FOO"). */
+void games_delete_target(const Game *g, char *out, int cap);
 /* Colour that stands for the game's console (ROM placeholders and tint). */
 u32 game_system_color(const Game *g);
 

@@ -11,6 +11,8 @@ typedef struct {
     int  sounds;         /* navigation sounds on/off */
     int  music;          /* SND0 preview on/off */
     int  show_hidden;    /* list games the user hid */
+    int  lang;           /* 0 = system language, 1 = Spanish, 2 = English */
+    int  night;          /* closed-slider night mode: 0 auto (22-7 h), 1 always, 2 off */
     char last_path[256]; /* focused game on exit/launch */
     char core_gb[160];   /* optional RetroArch core paths; empty = look in */
     char core_gba[160];  /* PSP/GAME/<any>/CORES                         */
@@ -21,11 +23,15 @@ extern Config g_cfg;
 void config_set_dir(const char *dir);
 const char *config_dir(void);
 void config_load(void);
+/* Resolve g_cfg.lang into g_lang_en (the system language for "auto"). */
+void lang_apply(void);
 void config_save(void);
 /* Favourites and last-played stamps, keyed by game path. */
 void meta_preload(void);
 void meta_apply(void);
 void meta_save(void);
+/* Custom display title (titles.txt); NULL or "" goes back to the scanned one. */
+void title_set(Game *g, const char *title);
 /* Tell orbitboot.prx the CPU clock for the game about to start (CPU_AUTO
  * removes the request, so the CFW's own setting applies). */
 void cpu_request(int cpu);

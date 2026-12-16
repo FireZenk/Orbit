@@ -9,7 +9,7 @@ Esfuerzo: ● bajo · ●● medio · ●●● alto. Marca `[x]` al terminar.
 - [x] **L2 · Sonidos de navegación** ● — tic al mover, *whoosh* al cambiar de categoría, sonido al lanzar. Desactivables.
 - [x] **L3 · Ficha del juego** (○) ●● — PIC0, tamaño, región, ID, "jugado hace 3 días" y progreso leído de las partidas guardadas ("Capítulo 4 – 12:30 h").
 - [x] **L4 · Continuar** ● — pestaña con los 8 últimos juegos lanzados (L desde *Todos*).
-- [x] **L5 · Menú rápido (START)** ●● — por juego: favorito, CPU Auto/222/266/333 (la aplica `orbitboot.prx`), ocultar. Global: fondo, orden, sonidos, música, mostrar ocultos, estilo de reloj. Comprobado en la PSP Go: 333/166 MHz se mantiene en juego (`cpu.log`). *Pendiente: plugins on/off e idioma.*
+- [x] **L5 · Menú rápido (START)** ●● — por juego: favorito, CPU Auto/222/266/333 (la aplica `orbitboot.prx`), ocultar. Global: fondo, orden, sonidos, música, mostrar ocultos, estilo de reloj. Comprobado en la PSP Go: 333/166 MHz se mantiene en juego (`cpu.log`). Añadido después: plugins on/off por juego (reescribe `game.txt`/`pops.txt` antes de lanzar y lo restaura al volver) e idioma español/inglés (o el del sistema). *Probar plugins en la PSP.*
 
 - [x] **L15 · Emuladores GB / GBA** ●● — ROMs en `/ROMS`, pestañas GB y GBA, arranque directo del núcleo de RetroArch (Gearboy / gpSP), carátulas libretro, partidas en la ficha. Probado en PSP Go con RetroArch 1.22.2 (Gambatte reinicia la consola: descartado).
 
@@ -23,9 +23,9 @@ Esfuerzo: ● bajo · ●● medio · ●●● alto. Marca `[x]` al terminar.
 - [x] **L11 · Espacio libre** ● — memoria interna y M2, al pie del menú START (la barra superior ya no tiene sitio).
 
 ### Extras
-- [ ] **L12 · Paralaje** ● — fondo y portada con distinta profundidad al desplazarse.
+- [x] **L12 · Paralaje** ● — fondo y portada con distinta profundidad al desplazarse. Capas lejanas por posición en la lista y con retraso al desplazarse; las partículas, más cerca, se mueven más.
 - [ ] **L13 · Color de acento fijo** ● — tema elegido en vez de dinámico.
-- [ ] **L14 · Gestión de juegos** ●● — borrar y renombrar con confirmación.
+- [x] **L14 · Gestión de juegos** ●● — borrar y renombrar con confirmación. Renombrar con el teclado del sistema (`titles.txt`, vacío = original); borrar ISO/CSO/ROM o la carpeta del EBOOT, conserva partidas, la lista se rehace sola.
 
 ## Pantalla con la tapa cerrada
 
@@ -33,7 +33,7 @@ Esfuerzo: ● bajo · ●● medio · ●●● alto. Marca `[x]` al terminar.
 - [x] **C1 · Apagar pantalla tras N minutos** ●● — retroiluminación desde el módulo de kernel; L/R la despierta.
 - [x] **C2 · Estilos de reloj** ●● — trazos, analógico, flip clock, minimal. Cambio con L/R.
 - [x] **C3 · Animación de carga** ● — barra de energía con destello, onda al enchufar, aviso "Carga completa".
-- [ ] **C4 · Modo noche** ●● — desde cierta hora: tonos cálidos, menos brillo, sin partículas.
+- [x] **C4 · Modo noche** ●● — desde cierta hora: tonos cálidos, menos brillo, sin partículas. Opción Auto (22–7 h) / Siempre / No; tinte multiplicado sobre todo el reloj.
 
 ### Medio
 - [x] **C5 · Último juego** ● — icono pequeño + "Wipeout Pulse · hace 2 h".

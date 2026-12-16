@@ -40,6 +40,7 @@ static int g_snd_done = -1;
  * UI to adopt it (loader paused), 2 adopted. */
 static volatile int g_swap;
 static volatile int g_verified;
+static volatile int g_recheck;
 static GameList g_fresh;
 
 /* ------------------------------------------------------------ icon cache */
@@ -291,6 +292,12 @@ static int loader_thread(SceSize args, void *argp)
             continue;
         }
 
+        if (g_recheck) {
+            g_recheck = 0;
+            verify_list();
+            continue;
+        }
+
         int art = g_art_req;
         if (art >= 0 && art != g_art_done && art < g_games.count) {
             g_art_done = art;
@@ -347,6 +354,7 @@ int loader_scan_done(void) { return g_scan_done; }
 
 int loader_list_changed(void) { return g_swap == 1; }
 int loader_list_verified(void) { return g_verified; }
+void loader_recheck(void) { g_recheck = 1; }
 
 void loader_adopt_list(void)
 {

@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "config.h"
+#include "plugins.h"
 #include "gfx.h"
 #include "loader.h"
 #include "ui.h"
@@ -63,8 +64,10 @@ int main(int argc, char *argv[])
     char *slash = strrchr(dir, '/');
     if (slash) *slash = 0;
     config_set_dir(dir);
+    plugins_restore();   /* undo the per-game plugin changes of the last launch */
     boot_import_vsh(dir);
     config_load();
+    lang_apply();
     meta_preload();
 
     /* scan first: the loader reads the storage while fonts and modules load */

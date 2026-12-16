@@ -6,6 +6,8 @@
 #include "loader.h"
 #include "clockface.h"
 #include "audio.h"
+#include "osk.h"
+#include "plugins.h"
 #include "slide.h"
 #include "util.h"
 
@@ -34,16 +36,22 @@
 #define SHADOW RGBA(0, 0, 0, 150)
 
 enum { CAT_RECENT, CAT_ALL, CAT_PSP, CAT_PS1, CAT_GB, CAT_GBA, CAT_HOMEBREW, CAT_FAVORITES, CAT_COUNT };
-static const char *k_cat_names[CAT_COUNT] = { "Continuar", "Todos", "PSP", "PS1", "GB", "GBA", "Homebrew", "Favoritos" };
-static const char *k_clock_names[4] = { "Trazos", "Analógico", "Flip", "Minimal" };
+static const char *k_cat_es[CAT_COUNT] = { "Continuar", "Todos", "PSP", "PS1", "GB", "GBA", "Homebrew", "Favoritos" };
+static const char *k_cat_en[CAT_COUNT] = { "Continue", "All", "PSP", "PS1", "GB", "GBA", "Homebrew", "Favorites" };
+#define CAT_NAME(i) TR(k_cat_es[i], k_cat_en[i])
+static const char *k_clock_es[4] = { "Trazos", "Analógico", "Flip", "Minimal" };
+static const char *k_clock_en[4] = { "Strokes", "Analog", "Flip", "Minimal" };
+#define CLOCK_NAME(i) TR(k_clock_es[i], k_clock_en[i])
 #define RECENT_MAX 8
 #ifdef ORBIT_DEMO_SLIDE
 #define SCREEN_OFF_AFTER 12.f     /* seconds closed before the backlight goes off */
 #else
 #define SCREEN_OFF_AFTER 120.f
 #endif
-static const char *k_bg_names[3] = { "Dinámico", "Ambiente", "Minimal" };
-static const char *k_sort_names[2] = { "A-Z", "Recientes" };
+static const char *k_bg_es[3] = { "Dinámico", "Ambiente", "Minimal" };
+static const char *k_bg_en[3] = { "Dynamic", "Ambient", "Minimal" };
+#define BG_NAME(i) TR(k_bg_es[i], k_bg_en[i])
+#define SORT_NAME(i) ((i) ? TR("Recientes", "Recent") : "A-Z")
 
 /* ------------------------------------------------------------------- state */
 
@@ -63,6 +71,7 @@ static struct {
     int   count;
     int   sel;
     float scroll;
+    float par, par_last;   /* parallax pan of the background (px) */
     float settle;          /* seconds since the focus last moved */
     int   art_requested;
 
@@ -100,12 +109,18 @@ static struct {
     float style_t;         /* clock style name pill */
     int   was_online;
     float plug_t;          /* "charger connected" ripple */
+    float night_t;         /* 0..1 night mode of the closed-slider clock */
     float burn_x, burn_y;  /* clock screen drift against burn-in */
 
     int   menu_open;       /* START menu */
     float menu_t;
     int   menu_sel;
     int   menu_dirty;      /* the list must be rebuilt when it closes */
+    int   menu_page;       /* 0 options, 1 the game's plugins */
+    float menu_scroll;
+    int   plug_sel;
+    int   confirm;         /* "delete this game?" */
+    float confirm_t;
 
     int   detail_open;
     float detail_t;
@@ -117,9 +132,12 @@ static struct {
 #endif
 } S;
 
-static const char *k_days[7] = { "Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado" };
-static const char *k_months[12] = { "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
-                                    "agosto", "septiembre", "octubre", "noviembre", "diciembre" };
+static const char *k_days_es[7] = { "Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado" };
+static const char *k_days_en[7] = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
+static const char *k_months_es[12] = { "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
+                                       "agosto", "septiembre", "octubre", "noviembre", "diciembre" };
+static const char *k_months_en[12] = { "January", "February", "March", "April", "May", "June", "July",
+                                       "August", "September", "October", "November", "December" };
 
 static const int *ord(void) { return S.order; }
 static Game *focused(void) { return S.count ? &g_games.items[S.order[S.sel]] : NULL; }
@@ -137,18 +155,18 @@ static void rel_time(s64 secs, char *out, int cap)
 {
     if (secs < 0) secs = 0;
     s64 m = secs / 60, h = m / 60, d = (h + 6) / 24;
-    if (m < 1) snprintf(out, cap, "hace un momento");
-    else if (h < 1) snprintf(out, cap, "hace %d min", (int)m);
-    else if (h < 18) snprintf(out, cap, "hace %d h", (int)h);
-    else if (d < 2) snprintf(out, cap, "ayer");
-    else if (d < 14) snprintf(out, cap, "hace %d días", (int)d);
-    else if (d < 60) snprintf(out, cap, "hace %d semanas", (int)(d / 7));
-    else snprintf(out, cap, "hace %d meses", (int)(d / 30));
+    if (m < 1) snprintf(out, cap, "%s", TR("hace un momento", "just now"));
+    else if (h < 1) snprintf(out, cap, TR("hace %d min", "%d min ago"), (int)m);
+    else if (h < 18) snprintf(out, cap, TR("hace %d h", "%d h ago"), (int)h);
+    else if (d < 2) snprintf(out, cap, "%s", TR("ayer", "yesterday"));
+    else if (d < 14) snprintf(out, cap, TR("hace %d días", "%d days ago"), (int)d);
+    else if (d < 60) snprintf(out, cap, TR("hace %d semanas", "%d weeks ago"), (int)(d / 7));
+    else snprintf(out, cap, TR("hace %d meses", "%d months ago"), (int)(d / 30));
 }
 
 static void played_ago(const Game *g, char *out, int cap)
 {
-    if (!g->last_played) { snprintf(out, cap, "Nunca desde Orbit"); return; }
+    if (!g->last_played) { snprintf(out, cap, "%s", TR("Nunca desde Orbit", "Never from Orbit")); return; }
     rel_time((s64)time(NULL) - (s64)g->last_played, out, cap);
 }
 
@@ -186,7 +204,7 @@ static int cmp_games(const void *a, const void *b)
 
 static int in_category(const Game *g, int cat)
 {
-    if (g->hidden && !g_cfg.show_hidden) return 0;
+    if (g->deleted || (g->hidden && !g_cfg.show_hidden)) return 0;
     switch (cat) {
     case CAT_PSP:       return g->type == GAME_ISO || g->type == GAME_PSN;
     case CAT_PS1:       return g->type == GAME_PS1;
@@ -234,6 +252,7 @@ static void view_build(int keep_game)
     if (pos < 0) pos = 0;
     S.sel = pos;
     S.scroll = (float)pos;
+    S.par_last = S.scroll;
     S.settle = 0;
     S.title_game = -1;
 }
@@ -316,22 +335,22 @@ static void bg_layer_draw(const BgLayer *L, float a, int with_art)
         float u1 = tx->w - 0.5f, v1 = tx->h - 0.5f;
         /* primary drifting layer */
         float k = 1.30f, w = SCR_W * k, h = SCR_H * k;
-        float x = (SCR_W - w) * 0.5f + sinf(t * 0.13f) * 26.f;
+        float x = (SCR_W - w) * 0.5f + sinf(t * 0.13f) * 26.f + S.par * 0.7f;
         float y = (SCR_H - h) * 0.5f + cosf(t * 0.11f) * 16.f;
         u32 c = RGBA(255, 255, 255, (int)(255 * a));
         draw_tex_ex(tx, x, y, w, h, 0.5f, 0.5f, u1, v1, c, c, c, c);
         /* mirrored counter-moving layer: gives the "breathing" aurora feel */
         k = 1.65f; w = SCR_W * k; h = SCR_H * k;
-        x = (SCR_W - w) * 0.5f + sinf(t * 0.09f + 2.1f) * -34.f;
+        x = (SCR_W - w) * 0.5f + sinf(t * 0.09f + 2.1f) * -34.f + S.par * 0.45f;
         y = (SCR_H - h) * 0.5f + sinf(t * 0.07f + 0.7f) * 22.f;
         c = RGBA(255, 255, 255, (int)(95 * a));
         draw_tex_ex(tx, x, y, w, h, u1, v1, 0.5f, 0.5f, c, c, c, c);
     }
     if (with_art && L->art) {
         /* slow Ken Burns pan/zoom over the real artwork */
-        float k = 1.05f + 0.04f * (0.5f + 0.5f * sinf(t * 0.09f));
+        float k = 1.11f + 0.04f * (0.5f + 0.5f * sinf(t * 0.09f));
         float w = SCR_W * k, h = SCR_H * k;
-        float x = (SCR_W - w) * 0.5f + sinf(t * 0.06f) * 9.f;
+        float x = (SCR_W - w) * 0.5f + sinf(t * 0.06f) * 9.f + S.par;
         float y = (SCR_H - h) * 0.5f + cosf(t * 0.05f) * 5.f;
         u32 c = RGBA(255, 255, 255, (int)(120 * a));
         draw_tex_ex(L->art, x, y, w, h, 0, 0, (float)L->art->w, (float)L->art->h, c, c, c, c);
@@ -344,7 +363,10 @@ static void draw_particles(float k)
     for (int i = 0; i < (int)(sizeof(S.parts) / sizeof(S.parts[0])); i++) {
         Particle *p = &S.parts[i];
         float tw = 0.5f + 0.5f * sinf(S.time * p->tw + p->phase);
-        draw_soft_dot(p->x, p->y, p->r, accent((0.10f + 0.20f * tw) * k));
+        float span = SCR_W + 2 * p->r;
+        float x = fmodf(p->x + p->r + S.par * (1.6f + p->r * 0.05f), span);
+        if (x < 0) x += span;
+        draw_soft_dot(x - p->r, p->y, p->r, accent((0.10f + 0.20f * tw) * k));
     }
     gfx_blend_additive(0);
 }
@@ -511,13 +533,16 @@ static void draw_carousel(void)
 {
     if (!S.count) {
         float a = ease_out_cubic(S.intro);
-        const char *msg = g_cfg.category == CAT_FAVORITES ? "Pulsa triángulo en un juego para marcarlo favorito"
-                        : g_cfg.category == CAT_RECENT    ? "Los juegos que lances desde Orbit aparecerán aquí"
-                                                          : "No hay juegos en esta categoría";
+        const char *msg = g_cfg.category == CAT_FAVORITES ? TR("Pulsa triángulo en un juego para marcarlo favorito",
+                                                               "Press triangle on a game to make it a favorite")
+                        : g_cfg.category == CAT_RECENT    ? TR("Los juegos que lances desde Orbit aparecerán aquí",
+                                                               "Games you start from Orbit show up here")
+                                                          : TR("No hay juegos en esta categoría", "No games in this category");
         text_draw_shadow(FONT_BOLD, SCR_W / 2, CAR_Y, 0.8f, RGBA(255, 255, 255, (int)(230 * a)), SHADOW, TEXT_CENTER,
-                         g_games.count ? "Nada por aquí" : "No se encontraron juegos");
+                         g_games.count ? TR("Nada por aquí", "Nothing here") : TR("No se encontraron juegos", "No games found"));
         text_draw_shadow(FONT_REGULAR, SCR_W / 2, CAR_Y + 20, 0.6f, RGBA(255, 255, 255, (int)(170 * a)), SHADOW,
-                         TEXT_CENTER, g_games.count ? msg : "Copia ISO/CSO en /ISO, juegos en /PSP/GAME o ROMs en /ROMS");
+                         TEXT_CENTER, g_games.count ? msg : TR("Copia ISO/CSO en /ISO, juegos en /PSP/GAME o ROMs en /ROMS",
+                                                  "Copy ISO/CSO to /ISO, games to /PSP/GAME or ROMs to /ROMS"));
         return;
     }
 
@@ -562,7 +587,7 @@ static void draw_info(void)
     if (g_cfg.category == CAT_RECENT) {
         char ago[32];
         played_ago(g, ago, sizeof(ago));
-        snprintf(info, sizeof(info), "%s  \xC2\xB7  Jugado %s", game_store_label(g), ago);
+        snprintf(info, sizeof(info), TR("%s  \xC2\xB7  Jugado %s", "%s  \xC2\xB7  Played %s"), game_store_label(g), ago);
     } else if (g->disc_id[0]) snprintf(info, sizeof(info), "%s  \xC2\xB7  %s", game_store_label(g), g->disc_id);
     else snprintf(info, sizeof(info), "%s", game_store_label(g));
     const char *label = game_type_label(g);
@@ -616,7 +641,7 @@ static void draw_top_bar(void)
     float total = 0, on_x = 0, on_w = 0;
     for (int i = 0; i < CAT_COUNT; i++) {
         if (!cat_visible(i)) continue;
-        float w = text_width(i == g_cfg.category ? FONT_BOLD : FONT_REGULAR, size, k_cat_names[i]);
+        float w = text_width(i == g_cfg.category ? FONT_BOLD : FONT_REGULAR, size, CAT_NAME(i));
         if (i == g_cfg.category) { on_x = total; on_w = w; }
         total += w + gap;
     }
@@ -635,7 +660,7 @@ static void draw_top_bar(void)
     for (int i = 0; i < CAT_COUNT; i++) {
         if (!cat_visible(i)) continue;
         int on = i == g_cfg.category;
-        float w = text_width(on ? FONT_BOLD : FONT_REGULAR, size, k_cat_names[i]);
+        float w = text_width(on ? FONT_BOLD : FONT_REGULAR, size, CAT_NAME(i));
         /* fade only towards an end with more tabs past it */
         float dist = 1e9f;
         if (S.tab_scroll > 0.5f) dist = x - x0;
@@ -643,7 +668,7 @@ static void draw_top_bar(void)
         float k = total > span ? clampf((dist + fade * 0.5f) / fade, 0, 1) : 1.f;
         if (k > 0)
             text_draw_shadow(on ? FONT_BOLD : FONT_REGULAR, x, 20, size,
-                             RGBA(255, 255, 255, (int)((on ? 255 : 150) * a * k)), SHADOW, TEXT_LEFT, k_cat_names[i]);
+                             RGBA(255, 255, 255, (int)((on ? 255 : 150) * a * k)), SHADOW, TEXT_LEFT, CAT_NAME(i));
         x += w + gap;
     }
     float ux = x0 + on_x - S.tab_scroll;
@@ -668,17 +693,17 @@ static void draw_bottom_bar(void)
     u32 tc = RGBA(255, 255, 255, (int)(200 * a));
 
     draw_button(BTN_CROSS, x, cy, a);
-    x = text_draw_shadow(FONT_REGULAR, x + 11, cy + 4, 0.52f, tc, SHADOW, TEXT_LEFT, "Jugar") + 15;
+    x = text_draw_shadow(FONT_REGULAR, x + 11, cy + 4, 0.52f, tc, SHADOW, TEXT_LEFT, TR("Jugar", "Play")) + 15;
     draw_button(BTN_TRIANGLE, x, cy, a);
-    x = text_draw_shadow(FONT_REGULAR, x + 11, cy + 4, 0.52f, tc, SHADOW, TEXT_LEFT, "Favorito") + 15;
+    x = text_draw_shadow(FONT_REGULAR, x + 11, cy + 4, 0.52f, tc, SHADOW, TEXT_LEFT, TR("Favorito", "Favorite")) + 15;
     draw_button(BTN_CIRCLE, x, cy, a);
     x = text_draw_shadow(FONT_REGULAR, x + 11, cy + 4, 0.52f, tc, SHADOW, TEXT_LEFT,
-                         S.detail_open ? "Cerrar" : "Ficha") + 15;
+                         S.detail_open ? TR("Cerrar", "Close") : TR("Ficha", "Info")) + 15;
     if (S.detail_open) return;
     draw_button(BTN_SQUARE, x, cy, a);
-    x = text_draw_shadow(FONT_REGULAR, x + 11, cy + 4, 0.52f, tc, SHADOW, TEXT_LEFT, k_sort_names[g_cfg.sort_mode]) + 13;
+    x = text_draw_shadow(FONT_REGULAR, x + 11, cy + 4, 0.52f, tc, SHADOW, TEXT_LEFT, SORT_NAME(g_cfg.sort_mode)) + 13;
     x += draw_key_pill("START", x - 6, cy, a) + 2;
-    text_draw_shadow(FONT_REGULAR, x, cy + 4, 0.52f, tc, SHADOW, TEXT_LEFT, "Opciones");
+    text_draw_shadow(FONT_REGULAR, x, cy + 4, 0.52f, tc, SHADOW, TEXT_LEFT, TR("Opciones", "Options"));
 
     if (S.count) {
         snprintf(buf, sizeof(buf), "%d / %d", S.sel + 1, S.count);
@@ -720,7 +745,7 @@ static void draw_splash(void)
     }
     text_draw_shadow(FONT_BOLD, SCR_W / 2, 122, 1.3f, WHITE, SHADOW, TEXT_CENTER, "Orbit");
     char buf[48];
-    snprintf(buf, sizeof(buf), "Buscando juegos...  %d", loader_scan_progress());
+    snprintf(buf, sizeof(buf), TR("Buscando juegos...  %d", "Looking for games...  %d"), loader_scan_progress());
     text_draw(FONT_REGULAR, SCR_W / 2, 168, 0.6f, RGBA(255, 255, 255, 160), TEXT_CENTER, buf);
     gfx_end();
 }
@@ -784,7 +809,7 @@ static void draw_detail(void)
     if (region[0]) text_draw(FONT_REGULAR, fx, by + 32.5f, 0.52f, dim, TEXT_LEFT, region);
 
     char val[64];
-    const char *labels[4] = { "ID", "Tamaño", "Lugar", "Jugado" };
+    const char *labels[4] = { "ID", TR("Tamaño", "Size"), TR("Lugar", "Where"), TR("Jugado", "Played") };
     for (int i = 0; i < 4; i++) {
         float ry = by + 56 + i * 15.5f;
         switch (i) {
@@ -808,11 +833,11 @@ static void draw_detail(void)
     draw_rect(px + 14, sy, pw - 28, 1, RGBA(255, 255, 255, (int)(28 * a)));
     sy += 10;
     if (!S.detail_ready) {
-        text_draw(FONT_REGULAR, px + 14, sy + 20, 0.52f, dim, TEXT_LEFT, "Buscando partidas guardadas...");
+        text_draw(FONT_REGULAR, px + 14, sy + 20, 0.52f, dim, TEXT_LEFT, TR("Buscando partidas guardadas...", "Looking for saves..."));
         return;
     }
     if (!S.det.has_save) {
-        text_draw(FONT_REGULAR, px + 14, sy + 20, 0.52f, dim, TEXT_LEFT, "Sin partidas guardadas");
+        text_draw(FONT_REGULAR, px + 14, sy + 20, 0.52f, dim, TEXT_LEFT, TR("Sin partidas guardadas", "No saves"));
         return;
     }
     float ix = px + 14;
@@ -823,7 +848,7 @@ static void draw_detail(void)
     char head[80], ago[32];
     u64 now = local_tick_now();
     rel_time(now > S.det.save_tick ? (s64)((now - S.det.save_tick) / 1000000ull) : 0, ago, sizeof(ago));
-    snprintf(head, sizeof(head), "Partida guardada  \xC2\xB7  %s", ago);
+    snprintf(head, sizeof(head), TR("Partida guardada  \xC2\xB7  %s", "Saved  \xC2\xB7  %s"), ago);
     float sw = px + pw - 14 - ix;
     text_draw(FONT_BOLD, ix, sy + 9, 0.46f, accent(a), TEXT_LEFT, head);
     text_draw_fit(FONT_REGULAR, ix, sy + 23, 0.56f, white, 0, TEXT_LEFT, sw, S.det.save_title[0] ? S.det.save_title : g->title);
@@ -843,13 +868,34 @@ static void draw_detail(void)
 
 static int repeat(Repeat *r, int down, float dt);
 
-enum { MI_FAV, MI_CPU, MI_HIDE, MI_BG, MI_SORT, MI_SOUNDS, MI_MUSIC, MI_SHOW_HIDDEN, MI_CLOCK, MI_COUNT };
-#define MI_FIRST_GLOBAL MI_BG
-static const char *k_menu_labels[MI_COUNT] = {
-    "Favorito", "Velocidad CPU", "Ocultar juego",
-    "Fondo", "Orden", "Sonidos", "Música", "Mostrar ocultos", "Reloj con tapa cerrada",
+enum {
+    MI_FAV, MI_CPU, MI_PLUGINS, MI_RENAME, MI_HIDE, MI_DELETE,
+    MI_BG, MI_SORT, MI_SOUNDS, MI_MUSIC, MI_SHOW_HIDDEN, MI_CLOCK, MI_NIGHT, MI_LANG, MI_COUNT
 };
+#define MI_FIRST_GLOBAL MI_BG
+
+static const char *menu_label(int i)
+{
+    switch (i) {
+    case MI_FAV:         return TR("Favorito", "Favorite");
+    case MI_CPU:         return TR("Velocidad CPU", "CPU speed");
+    case MI_PLUGINS:     return "Plugins";
+    case MI_RENAME:      return TR("Renombrar", "Rename");
+    case MI_HIDE:        return TR("Ocultar juego", "Hide game");
+    case MI_DELETE:      return TR("Borrar juego", "Delete game");
+    case MI_BG:          return TR("Fondo", "Background");
+    case MI_SORT:        return TR("Orden", "Sort");
+    case MI_SOUNDS:      return TR("Sonidos", "Sounds");
+    case MI_MUSIC:       return TR("Música", "Music");
+    case MI_SHOW_HIDDEN: return TR("Mostrar ocultos", "Show hidden");
+    case MI_CLOCK:       return TR("Reloj con tapa cerrada", "Closed-slider clock");
+    case MI_NIGHT:       return TR("Modo noche", "Night mode");
+    case MI_LANG:        return TR("Idioma", "Language");
+    default:             return "";
+    }
+}
 static const char *k_cpu_names[CPU_COUNT] = { "Auto", "222 MHz", "266 MHz", "333 MHz" };
+#define YES_NO(v) ((v) ? TR("Sí", "Yes") : "No")
 
 /* Free space, measured in a thread: the first query of a big card can take
  * a moment. In tenths of a GB, -1 while unknown, -2 when absent. */
@@ -880,24 +926,51 @@ static void free_space_refresh(void)
     if (th >= 0) sceKernelStartThread(th, 0, NULL);
 }
 
+/* plugins page */
+static Plugin g_plugs[PLUGINS_MAX];
+static int g_plug_n;
+
 static int menu_item_enabled(int i)
 {
-    return i >= MI_FIRST_GLOBAL || focused() != NULL;
+    if (i >= MI_FIRST_GLOBAL) return 1;
+    Game *g = focused();
+    if (!g) return 0;
+    if (i == MI_PLUGINS) return g_plug_n > 0;
+    if (i == MI_DELETE) { char t[256]; games_delete_target(g, t, sizeof(t)); return t[0] != 0; }
+    return 1;
 }
 
 static void menu_value(int i, char *out, int cap)
 {
     Game *g = focused();
     switch (i) {
-    case MI_FAV:         snprintf(out, cap, "%s", g && g->favorite ? "Sí" : "No"); break;
+    case MI_FAV:         snprintf(out, cap, "%s", YES_NO(g && g->favorite)); break;
     case MI_CPU:         snprintf(out, cap, "%s", k_cpu_names[g ? g->cpu % CPU_COUNT : 0]); break;
-    case MI_HIDE:        snprintf(out, cap, "%s", g && g->hidden ? "Sí" : "No"); break;
-    case MI_BG:          snprintf(out, cap, "%s", k_bg_names[g_cfg.bg_mode % 3]); break;
-    case MI_SORT:        snprintf(out, cap, "%s", k_sort_names[g_cfg.sort_mode & 1]); break;
-    case MI_SOUNDS:      snprintf(out, cap, "%s", g_cfg.sounds ? "Sí" : "No"); break;
-    case MI_MUSIC:       snprintf(out, cap, "%s", g_cfg.music ? "Sí" : "No"); break;
-    case MI_SHOW_HIDDEN: snprintf(out, cap, "%s", g_cfg.show_hidden ? "Sí" : "No"); break;
-    case MI_CLOCK:       snprintf(out, cap, "%s", k_clock_names[g_cfg.clock_style & 3]); break;
+    case MI_PLUGINS: {
+        if (!g_plug_n) { snprintf(out, cap, "%s", TR("Ninguno", "None")); break; }
+        int on = 0;
+        for (int k = 0; k < g_plug_n; k++) on += g_plugs[k].on;
+        snprintf(out, cap, TR("%d de %d", "%d of %d"), on, g_plug_n);
+        break;
+    }
+    case MI_RENAME:      snprintf(out, cap, "%s", g && g->orig_title[0] ? TR("Propio", "Custom") : ""); break;
+    case MI_HIDE:        snprintf(out, cap, "%s", YES_NO(g && g->hidden)); break;
+    case MI_BG:          snprintf(out, cap, "%s", BG_NAME(g_cfg.bg_mode % 3)); break;
+    case MI_SORT:        snprintf(out, cap, "%s", SORT_NAME(g_cfg.sort_mode & 1)); break;
+    case MI_SOUNDS:      snprintf(out, cap, "%s", YES_NO(g_cfg.sounds)); break;
+    case MI_MUSIC:       snprintf(out, cap, "%s", YES_NO(g_cfg.music)); break;
+    case MI_SHOW_HIDDEN: snprintf(out, cap, "%s", YES_NO(g_cfg.show_hidden)); break;
+    case MI_CLOCK:       snprintf(out, cap, "%s", CLOCK_NAME(g_cfg.clock_style & 3)); break;
+    case MI_NIGHT: {
+        const char *n[3] = { TR("Auto (22-7 h)", "Auto (10pm-7am)"), TR("Siempre", "Always"), "No" };
+        snprintf(out, cap, "%s", n[g_cfg.night % 3]);
+        break;
+    }
+    case MI_LANG: {
+        const char *n[3] = { TR("Del sistema", "System"), "Español", "English" };
+        snprintf(out, cap, "%s", n[g_cfg.lang % 3]);
+        break;
+    }
     default:             out[0] = 0; break;
     }
 }
@@ -905,7 +978,11 @@ static void menu_value(int i, char *out, int cap)
 static void menu_open(void)
 {
     S.menu_open = 1;
+    S.menu_page = 0;
     S.menu_dirty = 0;
+    S.confirm = 0;
+    Game *g = focused();
+    g_plug_n = g ? plugins_for_game(g, g_plugs, PLUGINS_MAX) : 0;
     if (!menu_item_enabled(S.menu_sel)) S.menu_sel = MI_FIRST_GLOBAL;
     g_free_ef = g_free_ms = -1;
     free_space_refresh();
@@ -915,12 +992,43 @@ static void menu_open(void)
 static void menu_close(void)
 {
     S.menu_open = 0;
+    S.confirm = 0;
     audio_sfx(SFX_CLOSE);
     if (!S.menu_dirty) return;
     Game *g = focused();
-    int keep = g ? S.order[S.sel] : -1;
+    int keep = g && !g->deleted ? S.order[S.sel] : -1;
     view_build(keep);
-    if (g && g->hidden && !g_cfg.show_hidden) toast("Juego oculto: Mostrar ocultos lo devuelve");
+    if (g && g->hidden && !g->deleted && !g_cfg.show_hidden)
+        toast(TR("Juego oculto: Mostrar ocultos lo devuelve", "Game hidden: Show hidden brings it back"));
+}
+
+/* the carousel behind the on-screen keyboard */
+static void draw_launcher_frame(void)
+{
+    draw_background();
+    draw_carousel();
+    draw_info();
+    draw_top_bar();
+    draw_rect(0, 0, SCR_W, SCR_H, RGBA(0, 0, 0, 120));
+}
+
+static void menu_rename(Game *g)
+{
+    char out[128];
+    if (!osk_input(TR("Nombre del juego (vacío = original)", "Game name (empty = original)"), g->title, out,
+                   sizeof(out), draw_launcher_frame))
+        return;
+    char *e = out + strlen(out);   /* trim */
+    while (e > out && e[-1] == ' ') *--e = 0;
+    char *b = out;
+    while (*b == ' ') b++;
+    title_set(g, b);
+    S.title_game = -1;
+    S.menu_dirty = 1;
+    /* the keyboard ate the buttons: don't take them as presses afterwards */
+    SceCtrlData pad;
+    sceCtrlPeekBufferPositive(&pad, 1);
+    S.prev_buttons = pad.Buttons;
 }
 
 static void menu_change(int i, int d)
@@ -938,17 +1046,35 @@ static void menu_change(int i, int d)
         g->cpu = (u8)((g->cpu + d + CPU_COUNT) % CPU_COUNT);
         meta_save();
         break;
+    case MI_PLUGINS:
+        if (d < 0) return;
+        S.menu_page = 1;
+        S.plug_sel = 0;
+        audio_sfx(SFX_OPEN);
+        return;
+    case MI_RENAME:
+        if (d < 0) return;
+        menu_rename(g);
+        return;
     case MI_HIDE:
         g->hidden ^= 1;
         meta_save();
         S.menu_dirty = 1;
         break;
+    case MI_DELETE:
+        if (d < 0) return;
+        S.confirm = 1;
+        S.confirm_t = 0;
+        audio_sfx(SFX_OPEN);
+        return;
     case MI_BG:          g_cfg.bg_mode = (g_cfg.bg_mode + d + 3) % 3; break;
     case MI_SORT:        g_cfg.sort_mode ^= 1; S.menu_dirty = 1; break;
     case MI_SOUNDS:      g_cfg.sounds ^= 1; break;
     case MI_MUSIC:       g_cfg.music ^= 1; break;
     case MI_SHOW_HIDDEN: g_cfg.show_hidden ^= 1; S.menu_dirty = 1; break;
     case MI_CLOCK:       g_cfg.clock_style = (g_cfg.clock_style + d + 4) & 3; clockface_reset(); break;
+    case MI_NIGHT:       g_cfg.night = (g_cfg.night + d + 3) % 3; break;
+    case MI_LANG:        g_cfg.lang = (g_cfg.lang + d + 3) % 3; lang_apply(); S.tab_w = 0; break;
     }
     if (i >= MI_FIRST_GLOBAL) {
         audio_set_enabled(g_cfg.sounds, g_cfg.music);
@@ -957,74 +1083,189 @@ static void menu_change(int i, int d)
     audio_sfx(SFX_MOVE);
 }
 
+static void do_delete(void)
+{
+    Game *g = focused();
+    S.confirm = 0;
+    if (!g) return;
+    int r = games_delete(g);
+    if (r < 0) {
+        char msg[96];
+        snprintf(msg, sizeof(msg), TR("No se pudo borrar (0x%08X)", "Could not delete (0x%08X)"), (unsigned)r);
+        toast(msg);
+        return;
+    }
+    g->deleted = 1;
+    S.menu_dirty = 1;
+    toast(TR("Juego borrado", "Game deleted"));
+    menu_close();
+    loader_recheck();   /* the storage scan brings the real list */
+}
+
 static void menu_input(u32 pressed, u32 b, float dt)
 {
+    if (S.confirm) {
+        if (S.confirm_t < 0.4f) return;   /* no accidental double press */
+        if (pressed & PSP_CTRL_CROSS) do_delete();
+        else if (pressed & (PSP_CTRL_CIRCLE | PSP_CTRL_START)) { S.confirm = 0; audio_sfx(SFX_CLOSE); }
+        return;
+    }
     int dir = 0;
     if (repeat(&S.rep_u, b & PSP_CTRL_UP, dt)) dir = -1;
     if (repeat(&S.rep_d, b & PSP_CTRL_DOWN, dt)) dir = 1;
+
+    if (S.menu_page == 1) {   /* plugins of the focused game */
+        Game *g = focused();
+        if (dir && g_plug_n) {
+            S.plug_sel = (S.plug_sel + dir + g_plug_n) % g_plug_n;
+            audio_sfx(SFX_MOVE);
+        }
+        if (g && g_plug_n && (pressed & (PSP_CTRL_CROSS | PSP_CTRL_LEFT | PSP_CTRL_RIGHT))) {
+            Plugin *p = &g_plugs[S.plug_sel];
+            p->on ^= 1;
+            plugins_set(g, p->path, p->on);
+            audio_sfx(SFX_MOVE);
+        }
+        if (pressed & PSP_CTRL_CIRCLE) { S.menu_page = 0; audio_sfx(SFX_CLOSE); }
+        if (pressed & PSP_CTRL_START) menu_close();
+        return;
+    }
+
     if (dir) {
         int i = S.menu_sel;
         do i = (i + dir + MI_COUNT) % MI_COUNT; while (!menu_item_enabled(i));
         if (i != S.menu_sel) { S.menu_sel = i; audio_sfx(SFX_MOVE); }
     }
     if (pressed & (PSP_CTRL_RIGHT | PSP_CTRL_CROSS)) menu_change(S.menu_sel, 1);
-    if (pressed & PSP_CTRL_LEFT) menu_change(S.menu_sel, -1);
-    if (pressed & (PSP_CTRL_CIRCLE | PSP_CTRL_START)) menu_close();
+    else if (pressed & PSP_CTRL_LEFT) menu_change(S.menu_sel, -1);
+    if (S.menu_open && (pressed & (PSP_CTRL_CIRCLE | PSP_CTRL_START))) menu_close();
 }
 
 static void free_label(char *out, int cap, const char *name, int tenths)
 {
     if (tenths == -1) snprintf(out, cap, "%s  \xC2\xB7  ...", name);
-    else snprintf(out, cap, "%s  \xC2\xB7  %d,%d GB libres", name, tenths / 10, tenths % 10);
+    else snprintf(out, cap, TR("%s  \xC2\xB7  %d,%d GB libres", "%s  \xC2\xB7  %d.%d GB free"), name, tenths / 10,
+                  tenths % 10);
 }
 
-static void draw_menu(void)
+static void draw_menu_row(float px, float pw, float y, float row, float a, int on, int en, const char *label,
+                          const char *val)
+{
+    float lx = px + 14, rx = px + pw - 14;
+    if (on) draw_round_rect(px + 6, y + 1, pw - 12, row, 7, RGBA(255, 255, 255, (int)(24 * a)));
+    u32 c = !en ? RGBA(255, 255, 255, (int)(60 * a)) : on ? RGBA(255, 255, 255, (int)(240 * a))
+                                                          : RGBA(255, 255, 255, (int)(185 * a));
+    char shown[48];
+    if (on && en && val[0]) snprintf(shown, sizeof(shown), "\xE2\x80\xB9 %s \xE2\x80\xBA", val);
+    else snprintf(shown, sizeof(shown), "%s", val);
+    float vw = text_width(FONT_REGULAR, 0.5f, shown);
+    text_draw_fit(on ? FONT_BOLD : FONT_REGULAR, lx, y + 12, 0.5f, c, 0, TEXT_LEFT, pw - 28 - vw - 8, label);
+    text_draw(FONT_REGULAR, rx, y + 12, 0.5f, on && en ? accent(a) : c, TEXT_RIGHT, shown);
+}
+
+static void draw_confirm(float a)
+{
+    Game *g = focused();
+    if (!g) return;
+    float e = ease_out_cubic(clampf(S.confirm_t / 0.18f, 0, 1));
+    a *= e;
+    draw_rect(0, 0, SCR_W, SCR_H, RGBA(0, 0, 0, (int)(110 * a)));
+    float w = 330, h = 118, x = (SCR_W - w) / 2, y = 78 + (1.f - e) * 10.f;
+    draw_glow(x, y + 6, w, h, 16, RGBA(0, 0, 0, (int)(170 * a)));
+    draw_round_rect(x, y, w, h, 14, RGBA(24, 14, 18, (int)(245 * a)));
+    draw_ring(x, y, w, h, 14, 0, RGBA(255, 110, 100, (int)(160 * a)));
+    char line[200], target[256], title[128];
+    text_fit(FONT_BOLD, 0.6f, w - 70, g->title, title, sizeof(title));
+    snprintf(line, sizeof(line), TR("¿Borrar «%s»?", "Delete “%s”?"), title);
+    text_draw(FONT_BOLD, SCR_W / 2, y + 26, 0.6f, RGBA(255, 255, 255, (int)(250 * a)), TEXT_CENTER, line);
+    games_delete_target(g, target, sizeof(target));
+    float mb = g->file_size / 1048576.f;
+    char size[24];
+    if (g->type == GAME_ISO || game_is_rom(g->type)) {
+        if (mb >= 1000.f) snprintf(size, sizeof(size), "%.2f GB", mb / 1024.f);
+        else if (mb >= 1.f) snprintf(size, sizeof(size), "%.1f MB", mb);
+        else snprintf(size, sizeof(size), "%d KB", (int)(g->file_size / 1024) + 1);
+    } else snprintf(size, sizeof(size), "%s", TR("carpeta entera", "whole folder"));
+    snprintf(line, sizeof(line), "%s  (%s)", target, size);
+    text_draw_fit(FONT_REGULAR, SCR_W / 2, y + 48, 0.48f, RGBA(255, 255, 255, (int)(170 * a)), 0, TEXT_CENTER,
+                  w - 28, line);
+    text_draw(FONT_REGULAR, SCR_W / 2, y + 66, 0.48f, RGBA(255, 150, 140, (int)(220 * a)), TEXT_CENTER,
+              TR("No se puede deshacer. Las partidas guardadas se conservan.",
+                 "This cannot be undone. Saves are kept."));
+    float bx = SCR_W / 2 - 80, by = y + h - 22;
+    draw_button(BTN_CROSS, bx, by, a);
+    text_draw(FONT_BOLD, bx + 11, by + 4, 0.52f, RGBA(255, 255, 255, (int)(240 * a)), TEXT_LEFT, TR("Borrar", "Delete"));
+    bx += 92;
+    draw_button(BTN_CIRCLE, bx, by, a);
+    text_draw(FONT_REGULAR, bx + 11, by + 4, 0.52f, RGBA(255, 255, 255, (int)(200 * a)), TEXT_LEFT,
+              TR("Cancelar", "Cancel"));
+}
+
+static void draw_menu(float dt)
 {
     if (S.menu_t <= 0.f) return;
     float e = ease_out_cubic(S.menu_t), a = e;
     draw_rect(0, 0, SCR_W, SCR_H, RGBA(0, 0, 0, (int)(120 * e)));
 
-    const float pw = 228, row = 15.f;
+    const float pw = 228, row = 15.f, head = 26.f;
     float px = SCR_W - pw - 10 + (1.f - e) * 40.f, py = 32, ph = 230;
     draw_glow(px, py + 6, pw, ph, 16, RGBA(0, 0, 0, (int)(160 * a)));
     draw_round_rect(px, py, pw, ph, 14, RGBA(14, 14, 22, (int)(240 * a)));
     draw_ring(px, py, pw, ph, 14, 0, accent(0.45f * a));
-    u32 white = RGBA(255, 255, 255, (int)(240 * a)), dim = RGBA(255, 255, 255, (int)(120 * a));
-
+    float lx = px + 14;
     Game *g = focused();
-    float y = py + 20, lx = px + 14, rx = px + pw - 14;
-    text_draw_fit(FONT_BOLD, lx, y, 0.5f, accent(a), 0, TEXT_LEFT, pw - 28, g ? g->title : "Ningún juego");
-    y += 8;
-    for (int i = 0; i < MI_COUNT; i++) {
-        if (i == MI_FIRST_GLOBAL) {
-            y += 6;
-            draw_rect(lx, y, pw - 28, 1, RGBA(255, 255, 255, (int)(28 * a)));
-            y += 14;
-            text_draw(FONT_BOLD, lx, y, 0.5f, accent(a), TEXT_LEFT, "Orbit");
-            y += 6;
-        }
-        int on = i == S.menu_sel, en = menu_item_enabled(i);
-        if (on) draw_round_rect(px + 6, y + 1, pw - 12, row, 7, RGBA(255, 255, 255, (int)(24 * a)));
-        u32 c = !en ? RGBA(255, 255, 255, (int)(60 * a)) : on ? white : RGBA(255, 255, 255, (int)(185 * a));
-        text_draw(on ? FONT_BOLD : FONT_REGULAR, lx, y + 12, 0.5f, c, TEXT_LEFT, k_menu_labels[i]);
-        char val[32], shown[40];
-        menu_value(i, val, sizeof(val));
-        if (on && en) snprintf(shown, sizeof(shown), "\xE2\x80\xB9 %s \xE2\x80\xBA", val);
-        else snprintf(shown, sizeof(shown), "%s", val);
-        text_draw(FONT_REGULAR, rx, y + 12, 0.5f, on && en ? accent(a) : c, TEXT_RIGHT, shown);
-        y += row;
-    }
+    char val[48];
 
-    /* storage */
-    char buf[64];
-    y = py + ph - 24;
-    draw_rect(lx, y - 9, pw - 28, 1, RGBA(255, 255, 255, (int)(28 * a)));
-    free_label(buf, sizeof(buf), "Interna", g_free_ef);
-    if (g_free_ef != -2) text_draw(FONT_REGULAR, lx, y + 3, 0.46f, dim, TEXT_LEFT, buf);
-    if (g_free_ms != -2) {
-        free_label(buf, sizeof(buf), "M2", g_free_ms);
-        text_draw(FONT_REGULAR, lx, y + 16, 0.46f, dim, TEXT_LEFT, buf);
+    float top = py + 8, bottom = py + ph - 34;   /* the scrolling list */
+    if (S.menu_page == 1) {
+        text_draw(FONT_BOLD, lx, top + 14, 0.5f, accent(a), TEXT_LEFT, TR("Plugins de este juego", "Plugins for this game"));
+        float y = top + 22;
+        for (int k = 0; k < g_plug_n; k++, y += row) {
+            snprintf(val, sizeof(val), "%s%s", YES_NO(g_plugs[k].on), g_plugs[k].on != g_plugs[k].global ? " *" : "");
+            draw_menu_row(px, pw, y, row, a, k == S.plug_sel, 1, g_plugs[k].name, val);
+        }
+        text_draw_fit(FONT_REGULAR, lx, py + ph - 14, 0.44f, RGBA(255, 255, 255, (int)(120 * a)), 0, TEXT_LEFT, pw - 28,
+                      TR("* distinto del CFW  \xC2\xB7  ○ volver", "* differs from the CFW  \xC2\xB7  ○ back"));
+    } else {
+        /* layout: game header, its rows, Orbit header, its rows */
+        float sel_y = 0, total = 0;
+        for (int i = 0; i < MI_COUNT; i++) {
+            if (i == 0 || i == MI_FIRST_GLOBAL) total += head;
+            if (i == S.menu_sel) sel_y = total;
+            total += row;
+        }
+        float view = bottom - top, target = 0;
+        if (total > view) target = clampf(sel_y - view * 0.45f, 0, total - view);
+        S.menu_scroll = approach(S.menu_scroll, target, 14.f, dt);
+        gfx_clip(px, top, pw, view);
+        float y = top - S.menu_scroll;
+        for (int i = 0; i < MI_COUNT; i++) {
+            if (i == 0 || i == MI_FIRST_GLOBAL) {
+                if (i) draw_rect(lx, y + 4, pw - 28, 1, RGBA(255, 255, 255, (int)(28 * a)));
+                text_draw_fit(FONT_BOLD, lx, y + 20, 0.5f, accent(a), 0, TEXT_LEFT, pw - 28,
+                              i ? "Orbit" : g ? g->title : TR("Ningún juego", "No game"));
+                y += head;
+            }
+            menu_value(i, val, sizeof(val));
+            draw_menu_row(px, pw, y, row, a, i == S.menu_sel, menu_item_enabled(i), menu_label(i), val);
+            y += row;
+        }
+        gfx_clip_reset();
+        /* storage */
+        char buf[64];
+        float fy = py + ph - 24;
+        draw_rect(lx, fy - 9, pw - 28, 1, RGBA(255, 255, 255, (int)(28 * a)));
+        u32 dim = RGBA(255, 255, 255, (int)(120 * a));
+        if (g_free_ef != -2) {
+            free_label(buf, sizeof(buf), TR("Interna", "Internal"), g_free_ef);
+            text_draw(FONT_REGULAR, lx, fy + 3, 0.46f, dim, TEXT_LEFT, buf);
+        }
+        if (g_free_ms != -2) {
+            free_label(buf, sizeof(buf), "M2", g_free_ms);
+            text_draw(FONT_REGULAR, lx, fy + 16, 0.46f, dim, TEXT_LEFT, buf);
+        }
     }
+    if (S.confirm) draw_confirm(a);
 }
 
 /* ------------------------------------------------- closed-slider clock */
@@ -1118,9 +1359,9 @@ static void draw_power_row(float cx, float y)
     if (pct < 0) return;
     int online = scePowerIsPowerOnline(), charging = scePowerIsBatteryCharging();
     char buf[48];
-    if (charging) snprintf(buf, sizeof(buf), "Cargando  \xC2\xB7  %d %%", pct);
-    else if (online && pct >= 99) snprintf(buf, sizeof(buf), "Carga completa");
-    else if (pct <= LOW_BATTERY) snprintf(buf, sizeof(buf), "Batería baja  \xC2\xB7  %d %%", pct);
+    if (charging) snprintf(buf, sizeof(buf), TR("Cargando  \xC2\xB7  %d %%", "Charging  \xC2\xB7  %d %%"), pct);
+    else if (online && pct >= 99) snprintf(buf, sizeof(buf), "%s", TR("Carga completa", "Fully charged"));
+    else if (pct <= LOW_BATTERY) snprintf(buf, sizeof(buf), TR("Batería baja  \xC2\xB7  %d %%", "Battery low  \xC2\xB7  %d %%"), pct);
     else snprintf(buf, sizeof(buf), "%d %%", pct);
     float tw = text_width(FONT_REGULAR, 0.55f, buf);
     float x0 = cx - (tw + 29) / 2;
@@ -1150,11 +1391,20 @@ static void draw_power_row(float cx, float y)
     }
 }
 
+static int night_now(const ScePspDateTime *now, int ok)
+{
+    if (g_cfg.night == 1) return 1;
+    if (g_cfg.night == 2 || !ok) return 0;
+    return now->hour >= 22 || now->hour < 7;
+}
+
 static void draw_sleep_screen(void)
 {
     ScePspDateTime now;
     memset(&now, 0, sizeof(now));
     int ok = sceRtcGetCurrentClockLocalTime(&now) >= 0;
+    /* night mode fades in and out over a couple of seconds */
+    S.night_t = approach(S.night_t, night_now(&now, ok) ? 1.f : 0.f, 1.5f, 1.f / 60.f);
     float sec = now.second + now.microsecond / 1e6f;
     int style = g_cfg.clock_style & 3;
     /* drift a few pixels every minute so nothing sits on the same pixels for hours */
@@ -1182,7 +1432,7 @@ static void draw_sleep_screen(void)
         gfx_blend_additive(1);
         draw_soft_dot(cx, 104, 240, accent(0.14f));
         gfx_blend_additive(0);
-        draw_particles(0.6f);
+        if (S.night_t < 0.99f) draw_particles(0.6f * (1.f - S.night_t));
     }
 
     float date_y = 190, date_size = 0.74f;
@@ -1216,8 +1466,9 @@ static void draw_sleep_screen(void)
     char buf[64];
     if (ok) {
         int wd = sceRtcGetDayOfWeek(now.year, now.month, now.day);
-        snprintf(buf, sizeof(buf), "%s, %d de %s", k_days[(wd % 7 + 7) % 7], now.day,
-                 k_months[(now.month + 11) % 12]);
+        int di = (wd % 7 + 7) % 7, mi = (now.month + 11) % 12;
+        if (g_lang_en) snprintf(buf, sizeof(buf), "%s, %s %d", k_days_en[di], k_months_en[mi], now.day);
+        else snprintf(buf, sizeof(buf), "%s, %d de %s", k_days_es[di], now.day, k_months_es[mi]);
         text_draw_shadow(FONT_REGULAR, cx, date_y + oy, date_size, RGBA(255, 255, 255, style == 3 ? 150 : 215), SHADOW,
                          TEXT_CENTER, buf);
     }
@@ -1226,7 +1477,7 @@ static void draw_sleep_screen(void)
 
     if (S.style_t > 0) {   /* style name after L/R */
         float a = clampf(S.style_t / 0.3f, 0, 1);
-        const char *name = k_clock_names[style];
+        const char *name = CLOCK_NAME(style);
         float w = text_width(FONT_BOLD, 0.55f, name) + 26;
         draw_round_rect(cx - w / 2, 14, w, 20, 10, RGBA(20, 20, 28, (int)(220 * a)));
         draw_ring(cx - w / 2, 14, w, 20, 10, 0, accent(0.6f * a));
@@ -1379,7 +1630,7 @@ static void handle_input(float dt)
         if ((pressed & PSP_CTRL_TRIANGLE) && g) {
             g->favorite ^= 1;
             audio_sfx(SFX_FAV);
-            toast(g->favorite ? "Añadido a favoritos" : "Quitado de favoritos");
+            toast(g->favorite ? TR("Añadido a favoritos", "Added to favorites") : TR("Quitado de favoritos", "Removed from favorites"));
             meta_save();
         }
         if ((pressed & PSP_CTRL_CROSS) && g) {
@@ -1422,7 +1673,8 @@ static void handle_input(float dt)
         g_cfg.sort_mode ^= 1;
         view_build(keep);
         audio_sfx(SFX_TAB);
-        toast(g_cfg.sort_mode ? "Ordenado por jugados recientemente" : "Ordenado alfabéticamente");
+        toast(g_cfg.sort_mode ? TR("Ordenado por jugados recientemente", "Sorted by recently played")
+                              : TR("Ordenado alfabéticamente", "Sorted alphabetically"));
         config_save();
     }
     if (pressed & PSP_CTRL_SELECT) {
@@ -1433,7 +1685,7 @@ static void handle_input(float dt)
     if ((pressed & PSP_CTRL_TRIANGLE) && g) {
         g->favorite ^= 1;
         audio_sfx(SFX_FAV);
-        toast(g->favorite ? "Añadido a favoritos" : "Quitado de favoritos");
+        toast(g->favorite ? TR("Añadido a favoritos", "Added to favorites") : TR("Quitado de favoritos", "Removed from favorites"));
         meta_save();
         if (g_cfg.category == CAT_FAVORITES) view_build(keep);
     }
@@ -1527,17 +1779,20 @@ static void do_launch(void)
     meta_save();
     config_save();
     cpu_request(g->cpu);
+    plugins_prepare_launch(g);
 
     int r = launch_game(g);
     cpu_request(CPU_AUTO);   /* only reached on failure: drop the request */
+    plugins_restore();       /* and put the CFW plugin list back */
     /* only reached on failure */
     char msg[96];
     if (r == LAUNCH_ERR_NO_CFW || !launch_cfw_available())
-        snprintf(msg, sizeof(msg), "No se detecta CFW (ARK-4 / PRO): no se puede iniciar");
+        snprintf(msg, sizeof(msg), "%s", TR("No se detecta CFW (ARK-4 / PRO): no se puede iniciar",
+                                           "No CFW found (ARK-4 / PRO): cannot start"));
     else if (r == LAUNCH_ERR_NO_CORE)
-        snprintf(msg, sizeof(msg), "Falta RetroArch con el núcleo %s", launch_core_name(g));
+        snprintf(msg, sizeof(msg), TR("Falta RetroArch con el núcleo %s", "RetroArch with the %s core is missing"), launch_core_name(g));
     else
-        snprintf(msg, sizeof(msg), "Error al iniciar el juego (0x%08X)", (unsigned)r);
+        snprintf(msg, sizeof(msg), TR("Error al iniciar el juego (0x%08X)", "Could not start the game (0x%08X)"), (unsigned)r);
     toast(msg);
     S.launching = 0;
     S.launch_t = 0;
@@ -1552,6 +1807,13 @@ static void update(float dt)
     S.toast_t = fmaxf(0, S.toast_t - dt);
     S.scroll = approach(S.scroll, (float)S.sel, 13.f, dt);
     if (absf(S.scroll - S.sel) < 0.001f) S.scroll = (float)S.sel;
+    {   /* parallax: the far layers sit by list position and trail the scroll */
+        float pos = S.count > 1 ? S.scroll / (S.count - 1) : 0.5f;
+        float vel = dt > 0 ? (S.scroll - S.par_last) / dt : 0;
+        S.par_last = S.scroll;
+        float target = -(pos - 0.5f) * 26.f + clampf(-vel * 1.4f, -9.f, 9.f);
+        S.par = approach(S.par, target, 3.5f, dt);
+    }
     S.settle += dt;
     update_particles(dt);
 
@@ -1573,6 +1835,7 @@ static void update(float dt)
 
     S.detail_t = clampf(S.detail_t + (S.detail_open ? dt : -dt) / 0.22f, 0, 1);
     S.menu_t = clampf(S.menu_t + (S.menu_open ? dt : -dt) / 0.2f, 0, 1);
+    S.confirm_t = S.confirm ? S.confirm_t + dt : 0;
     DetailResult dr;
     if (loader_take_detail(&dr)) {
         if (S.detail_open && dr.game == S.detail_game) {
@@ -1672,11 +1935,17 @@ void ui_run(volatile int *exit_requested)
             draw_top_bar();
             draw_detail();
             draw_bottom_bar();
-            draw_menu();
+            draw_menu(dt);
             draw_overlays();
             if (S.sleep > 0) draw_rect(0, 0, SCR_W, SCR_H, RGBA(0, 0, 0, (int)(255 * S.sleep * 2)));
         } else {
             draw_sleep_screen();
+            if (S.night_t > 0.01f) {   /* night: warm and dim */
+                float n = S.night_t;
+                gfx_blend_multiply(1);
+                draw_rect(0, 0, SCR_W, SCR_H, RGBA((int)(255 - 105 * n), (int)(255 - 160 * n), (int)(255 - 200 * n), 255));
+                gfx_blend_multiply(0);
+            }
             float black = fmaxf(S.sleep < 1 ? (1 - S.sleep) * 2 : 0, S.off_fade);
             if (black > 0) draw_rect(0, 0, SCR_W, SCR_H, RGBA(0, 0, 0, (int)(255 * black)));
         }

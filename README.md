@@ -33,7 +33,7 @@ cada juego (`SND0.AT3`, como el XMB) cuando te paras sobre él.
 | L / R | Pestaña: Continuar · Todos · PSP · PS1 · GB · GBA · Homebrew · Favoritos (las de consolas sin juegos se ocultan; la barra se desplaza si no caben) |
 | ○ | Ficha del juego: PIC0, región, tamaño, última partida guardada |
 | ✕ | Jugar |
-| START | Opciones: favorito, velocidad de CPU y ocultar (del juego); fondo, orden, sonidos, música, mostrar ocultos y estilo del reloj; espacio libre |
+| START | Opciones. Del juego: favorito, velocidad de CPU, plugins, renombrar, ocultar, borrar. De Orbit: fondo, orden, sonidos, música, mostrar ocultos, reloj, modo noche, idioma; espacio libre |
 | △ | Marcar/desmarcar favorito |
 | □ | Orden A-Z / Recientes |
 | SELECT | Fondo: Dinámico · Ambiente · Minimal |
@@ -44,6 +44,22 @@ La velocidad de CPU por juego (Auto · 222 · 266 · 333 MHz) la aplica
 `orbitboot.prx` al arrancar el juego, así que necesita la línea en `game.txt`
 / `pops.txt`; *Auto* deja la del CFW. Al aplicarla, el plugin deja en
 `cpu.log` la velocidad antes, justo después y a los 10 s de juego.
+
+**Plugins por juego.** PRO solo tiene una lista para todos los juegos
+(`seplugins/game.txt`, `pops.txt` en PS1). En *Opciones → Plugins* se
+enciende o apaga cada plugin para el juego enfocado (`*` = distinto del CFW);
+se guarda en `ORBIT/plugins.txt`. Justo antes de lanzarlo, Orbit copia la
+lista del CFW (`plugbak*.txt`) y la reescribe con esos cambios; al volver a
+Orbit (o si el arranque falla) deja la original. `orbitboot.prx` no aparece
+ni se toca nunca.
+
+**Renombrar** abre el teclado del sistema; el nombre se guarda en
+`ORBIT/titles.txt` y dejarlo vacío vuelve al original. **Borrar** pide
+confirmación (✕ Borrar / ○ Cancelar) y elimina el ISO/CSO o la ROM, o la
+carpeta entera de `PSP/GAME/<juego>` en los EBOOT; las partidas guardadas
+se conservan.
+
+**Idioma**: español o inglés; *Del sistema* sigue el idioma de la PSP.
 
 ## Instalar en la PSP Go
 
@@ -98,6 +114,9 @@ carrusel.
 | ![Trazos](docs/clock.png) | ![Analógico](docs/clock-analog.png) |
 | **Flip** | **Minimal** |
 | ![Flip](docs/clock-flip.png) | ![Minimal](docs/clock-minimal.png) |
+
+**Modo noche** (Opciones): de 22 a 7 h, o siempre, el reloj pasa a tonos
+cálidos, baja el brillo y quita las partículas.
 
 Con la tapa cerrada: **L / R** cambia de estilo. Enchufada, muestra una barra
 de energía y el aviso de carga completa. Tras 2 minutos sin tocar L/R la
@@ -184,6 +203,8 @@ src/launch.c   arranque vía sctrlKernelLoadExecVSHWithApitype
 src/sctrl.S    imports SystemCtrlForUser
 src/clockface.c dígitos del reloj (trazos + animación)
 src/slide.c    estado del slider vía kmod/orbitctl.prx
+src/osk.c      teclado en pantalla del sistema (renombrar)
+src/plugins.c  plugins por juego (reescribe game.txt/pops.txt y lo restaura)
 ```
 
 ## Pendiente / ideas

@@ -161,9 +161,25 @@ void gfx_end(void)
     sceGuSwapBuffers();
 }
 
+void gfx_end_with(void (*between)(void))
+{
+    sceGuFinish();
+    sceGuSync(0, 0);
+    if (between) between();   /* system dialogs draw over the finished frame */
+    sceDisplayWaitVblankStart();
+    sceGuSwapBuffers();
+}
+
 void gfx_blend_additive(int on)
 {
     if (on) sceGuBlendFunc(GU_ADD, GU_SRC_ALPHA, GU_FIX, 0, 0xFFFFFFFF);
+    else    sceGuBlendFunc(GU_ADD, GU_SRC_ALPHA, GU_ONE_MINUS_SRC_ALPHA, 0, 0);
+}
+
+void gfx_blend_multiply(int on)
+{
+    /* dst * src colour: tints whatever is already drawn */
+    if (on) sceGuBlendFunc(GU_ADD, GU_FIX, GU_OTHER_COLOR, 0, 0);
     else    sceGuBlendFunc(GU_ADD, GU_SRC_ALPHA, GU_ONE_MINUS_SRC_ALPHA, 0, 0);
 }
 
@@ -174,7 +190,8 @@ void gfx_clip(float x, float y, float w, float h)
     if (y0 < 0) y0 = 0;
     if (x1 > SCR_W) x1 = SCR_W;
     if (y1 > SCR_H) y1 = SCR_H;
-    sceGuScissor(x0, y0, x1, y1);   /* takes the end corner, not a size */
+    if (x1 <= x0 || y1 <= y0) { x1 = x0 + 1; y1 = y0 + 1; }
+    sceGuScissor(x0, y0, x1 - x0, y1 - y0);   /* this SDK takes a size */
 }
 
 void gfx_clip_reset(void)

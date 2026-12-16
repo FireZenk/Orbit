@@ -34,4 +34,8 @@ static inline float absf(float v) { return v < 0 ? -v : v; }
 float approach(float cur, float target, float speed, float dt);
 float ease_out_cubic(float t);
 
+/* Interface language: TR("Jugar", "Play") picks the text for the current one. */
+extern int g_lang_en;
+#define TR(es, en) (g_lang_en ? (en) : (es))
+
 #endif

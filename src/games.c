@@ -552,7 +552,8 @@ int games_same(const GameList *a, const GameList *b)
     for (int i = 0; i < a->count; i++) {
         const Game *x = &a->items[i], *y = &b->items[i];
         if (x->file_size != y->file_size || x->file_mtime != y->file_mtime || x->type != y->type ||
-            strcmp(x->path, y->path) || strcmp(x->launch_path, y->launch_path) || strcmp(x->title, y->title))
+            strcmp(x->path, y->path) || strcmp(x->launch_path, y->launch_path) ||
+            strcmp(x->orig_title[0] ? x->orig_title : x->title, y->orig_title[0] ? y->orig_title : y->title))
             return 0;
     }
     return 1;
@@ -714,8 +715,8 @@ static int rom_find_save(const Game *g, SaveInfo *out)
         }
     }
     if (!best_tick) return 0;
-    str_copy(out->title, best_state ? "Estado guardado" : "Partida del cartucho", sizeof(out->title));
-    str_copy(out->detail, best_state ? "RetroArch  \xC2\xB7  ranura 0" : "RetroArch  \xC2\xB7  memoria .srm",
+    str_copy(out->title, best_state ? TR("Estado guardado", "Save state") : TR("Partida del cartucho", "Cartridge save"), sizeof(out->title));
+    str_copy(out->detail, best_state ? TR("RetroArch  \xC2\xB7  ranura 0", "RetroArch  \xC2\xB7  slot 0") : TR("RetroArch  \xC2\xB7  memoria .srm", "RetroArch  \xC2\xB7  .srm memory"),
              sizeof(out->detail));
     if (best_state) {   /* state thumbnail, when RetroArch saves one */
         char p[520];
@@ -773,25 +774,25 @@ int games_find_save(const Game *g, SaveInfo *out)
 /* No-Intro / GoodTools tags in the file name: "(Spain)", "(Europe)", "(U)"... */
 static const char *rom_region(const Game *g)
 {
-    static const struct { const char *tag; const char *label; } tags[] = {
-        { "(Spain", "España" }, { "(S)", "España" }, { "(Europe", "Europa" }, { "(E)", "Europa" },
-        { "(USA", "EE. UU." }, { "(U)", "EE. UU." }, { "(Japan", "Japón" }, { "(J)", "Japón" },
-        { "(World", "Mundial" }, { "(W)", "Mundial" }, { "(France", "Francia" }, { "(F)", "Francia" },
-        { "(Germany", "Alemania" }, { "(G)", "Alemania" }, { "(Italy", "Italia" }, { "(I)", "Italia" },
+    static const struct { const char *tag, *es, *en; } tags[] = {
+        { "(Spain", "España", "Spain" }, { "(S)", "España", "Spain" }, { "(Europe", "Europa", "Europe" }, { "(E)", "Europa", "Europe" },
+        { "(USA", "EE. UU.", "USA" }, { "(U)", "EE. UU.", "USA" }, { "(Japan", "Japón", "Japan" }, { "(J)", "Japón", "Japan" },
+        { "(World", "Mundial", "World" }, { "(W)", "Mundial", "World" }, { "(France", "Francia", "France" }, { "(F)", "Francia", "France" },
+        { "(Germany", "Alemania", "Germany" }, { "(G)", "Alemania", "Germany" }, { "(Italy", "Italia", "Italy" }, { "(I)", "Italia", "Italy" },
     };
     const char *name = strrchr(g->path, '/');
     name = name ? name + 1 : g->path;
     for (unsigned i = 0; i < sizeof(tags) / sizeof(tags[0]); i++)
-        if (strstr(name, tags[i].tag)) return tags[i].label;
+        if (strstr(name, tags[i].tag)) return TR(tags[i].es, tags[i].en);
     if (g->type == GAME_GBA && strlen(g->disc_id) == 8) {   /* AGB-XXXR: last letter is the region */
         switch (g->disc_id[7]) {
-        case 'S': return "España";
-        case 'P': return "Europa";
-        case 'E': return "EE. UU.";
-        case 'J': return "Japón";
-        case 'F': return "Francia";
-        case 'D': return "Alemania";
-        case 'I': return "Italia";
+        case 'S': return TR("España", "Spain");
+        case 'P': return TR("Europa", "Europe");
+        case 'E': return TR("EE. UU.", "USA");
+        case 'J': return TR("Japón", "Japan");
+        case 'F': return TR("Francia", "France");
+        case 'D': return TR("Alemania", "Germany");
+        case 'I': return TR("Italia", "Italy");
         }
     }
     return "";
@@ -802,11 +803,11 @@ const char *game_region_label(const Game *g)
     if (game_is_rom(g->type)) return rom_region(g);
     if (strlen(g->disc_id) < 4) return "";
     switch (g->disc_id[2]) {
-    case 'E': return "Europa";
-    case 'U': return "EE. UU.";
-    case 'J': case 'P': return "Japón";
+    case 'E': return TR("Europa", "Europe");
+    case 'U': return TR("EE. UU.", "USA");
+    case 'J': case 'P': return TR("Japón", "Japan");
     case 'A': case 'H': return "Asia";
-    case 'K': return "Corea";
+    case 'K': return TR("Corea", "Korea");
     default:  return "";
     }
 }
@@ -836,5 +837,57 @@ u32 game_system_color(const Game *g)
 
 const char *game_store_label(const Game *g)
 {
-    return g->store == STORE_EF0 ? "Memoria interna" : "Memory Stick";
+    return g->store == STORE_EF0 ? TR("Memoria interna", "Internal storage") : "Memory Stick";
+}
+
+/* ------------------------------------------------------------------ delete */
+
+/* "<dev>:/PSP/GAME/<folder>/EBOOT.PBP" -> "<dev>:/PSP/GAME/<folder>", else "" */
+static void eboot_folder(const char *path, char *out, int cap)
+{
+    out[0] = 0;
+    const char *e = strrchr(path, '/');
+    if (!e || strcasecmp(e, "/EBOOT.PBP") != 0) return;
+    int n = (int)(e - path);
+    if (n <= 0 || n >= cap) return;
+    memcpy(out, path, n);
+    out[n] = 0;
+    const char *f = strrchr(out, '/');   /* the folder must sit right in PSP/GAME */
+    if (!f || f - out < 9 || strncasecmp(f - 9, "/PSP/GAME", 9) != 0 || !f[1]) out[0] = 0;
+}
+
+void games_delete_target(const Game *g, char *out, int cap)
+{
+    if (g->type == GAME_ISO || game_is_rom(g->type)) { str_copy(out, g->path, cap); return; }
+    eboot_folder(g->path, out, cap);
+}
+
+static int remove_tree(const char *dir, int depth)
+{
+    if (depth > 8) return -1;
+    SceUID d = sceIoDopen(dir);
+    if (d < 0) return d;
+    SceIoDirent *ent = xcalloc(1, sizeof(SceIoDirent));
+    if (!ent) { sceIoDclose(d); return -1; }
+    int err = 0;
+    while (memset(ent, 0, sizeof(*ent)), sceIoDread(d, ent) > 0) {
+        if (!strcmp(ent->d_name, ".") || !strcmp(ent->d_name, "..")) continue;
+        char p[256];
+        snprintf(p, sizeof(p), "%s/%s", dir, ent->d_name);
+        int r = FIO_S_ISDIR(ent->d_stat.st_mode) ? remove_tree(p, depth + 1) : sceIoRemove(p);
+        if (r < 0) err = r;
+    }
+    xfree(ent);
+    sceIoDclose(d);
+    int r = sceIoRmdir(dir);
+    return err < 0 ? err : r;
+}
+
+int games_delete(const Game *g)
+{
+    if (g->type == GAME_ISO || game_is_rom(g->type)) return sceIoRemove(g->path);
+    char dir[256];
+    eboot_folder(g->path, dir, sizeof(dir));
+    if (!dir[0]) return -1;   /* not where we expect an EBOOT: refuse */
+    return remove_tree(dir, 0);
 }

@@ -30,6 +30,9 @@ void     tex_commit(Texture *t);   /* write back dcache after CPU writes */
 void gfx_init(void);
 void gfx_begin(u32 clear_color);
 void gfx_end(void);
+/* gfx_end, calling between() once the frame is drawn and before it is shown
+ * (for sceUtility dialogs such as the on-screen keyboard). */
+void gfx_end_with(void (*between)(void));
 
 void draw_rect(float x, float y, float w, float h, u32 c);
 void draw_rect_vgrad(float x, float y, float w, float h, u32 top, u32 bottom);
@@ -50,6 +53,8 @@ void draw_tex_ex(Texture *t, float x, float y, float w, float h,
                  u32 ctl, u32 ctr, u32 cbl, u32 cbr);
 
 void gfx_blend_additive(int on);
+/* Multiply what is on screen by the colour drawn (for tints). */
+void gfx_blend_multiply(int on);
 /* Restrict drawing to a rectangle; gfx_clip_reset() restores the full screen. */
 void gfx_clip(float x, float y, float w, float h);
 void gfx_clip_reset(void);
